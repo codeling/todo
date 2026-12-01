@@ -5,6 +5,14 @@ permissions:
 # the job names (with the matrix versions) are required checks in the ruleset of main:
 # when they change, update the ruleset too (see "Dependency updates" in README.md)
 jobs:
+  # the versions of the images in this file and in tests/container.sh are the ones Dependabot updates in
+  # compose.yaml and .github/dependabot/mysql/compose.yaml (it does not look into these two)
+  pins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 .github/scripts/check-pins.py
+
   php-lint:
     name: php-lint (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
@@ -47,8 +55,9 @@ jobs:
           - name: MariaDB 10.11
             image: mariadb:10.11.19@sha256:0d0945c57f75b3a3b9ebe71aedaaad005fa5305054e8fca3d2e42a8c92b43b5e
             health: healthcheck.sh --connect --innodb_initialized
-          - name: MySQL 8.0
-            image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+          - name: MySQL 8.4
+            # (the same version as in .github/dependabot/mysql/compose.yaml, which Dependabot updates)
+            image: mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
             health: mysqladmin ping -h127.0.0.1 -uroot -proot --silent
     services:
       database:

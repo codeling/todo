@@ -1,0 +1,20 @@
+# Opens an issue when a newer stable version (major.minor) of the PHP, MariaDB or MySQL image exists
+# than the one in use: Dependabot only proposes patch updates of these (dependabot.yml) and says
+# nothing about the others. See .github/scripts/new-versions.py.
+name: new-versions
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  new-versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 .github/scripts/new-versions.py
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}

@@ -34,3 +34,14 @@ updates:
       # cannot be undone. Upgrade to the next long-term release by hand (backup first, README.md)
       - dependency-name: "mariadb"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  # the MySQL image of the integration tests: tests.yml is not looked into, so the same image is listed in
+  # .github/dependabot/mysql/compose.yaml (update tests.yml along with it, the "pins" job checks it)
+  - package-ecosystem: "docker-compose"
+    directory: "/.github/dependabot/mysql"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # only the patch releases of the version in use (8.4 is a long-term release; the 9.x and 26.x ones are
+      # short-lived). A new version is changed by hand, new-versions.yml opens an issue about it
+      - dependency-name: "mysql"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
