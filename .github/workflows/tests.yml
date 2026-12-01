@@ -2,9 +2,21 @@ name: tests
 on: [push, pull_request]
 permissions:
   contents: read
-# the job names (with the matrix versions) are required checks in the ruleset of main:
-# when they change, update the ruleset too (see "Dependency updates" in README.md)
+# the ruleset of main only requires the job "tests-passed" (see "Dependency updates" in README.md): it
+# fails if any other job of this file does not succeed, so adding or renaming jobs and versions needs no change there
 jobs:
+  # the database images are the ones of compose.yaml and .github/dependabot/mysql/compose.yaml, which
+  # Dependabot updates (it does not look into workflows); see .github/scripts/images.py
+  images:
+    runs-on: ubuntu-latest
+    outputs:
+      mariadb: ${{ steps.images.outputs.mariadb }}
+      mysql: ${{ steps.images.outputs.mysql }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: images
+        run: python3 .github/scripts/images.py
+
   php-lint:
     name: php-lint (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
@@ -38,17 +50,18 @@ jobs:
 
   integration:
     name: integration (PHP ${{ matrix.php }}, ${{ matrix.db.name }})
+    needs: images
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         php: ['8.3', '8.5']
         db:
-          - name: MariaDB 10.11
-            image: mariadb:10.11.19@sha256:0d0945c57f75b3a3b9ebe71aedaaad005fa5305054e8fca3d2e42a8c92b43b5e
+          - name: MariaDB
+            image: ${{ needs.images.outputs.mariadb }}
             health: healthcheck.sh --connect --innodb_initialized
-          - name: MySQL 8.0
-            image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+          - name: MySQL
+            image: ${{ needs.images.outputs.mysql }}
             health: mysqladmin ping -h127.0.0.1 -uroot -proot --silent
     services:
       database:
@@ -104,3 +117,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y apache2 apache2-utils
       - run: sudo sh tests/apache-access.sh
+
+  # the one check the ruleset of main requires: succeeds only if every job above did
+  tests-passed:
+    if: always()
+    needs: [images, php-lint, phpstan, integration, apache-access]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
