@@ -274,29 +274,29 @@ build of `container.yml` publishes them. For that, enable in the repository sett
 * *General → Pull Requests → Allow auto-merge*
 * in the ruleset for `main` (*Rules → Rulesets*): *Require status checks to pass*, source
   *GitHub Actions*. Without required checks, GitHub would merge the pull requests at once, before
-  the tests have run. The checks are the job names, each version of a matrix job on its own:
-  * `tests.yml`: `php-lint (PHP 8.3)`, `php-lint (PHP 8.5)`, `phpstan`, `apache-access`,
-    `integration (PHP 8.3, MariaDB 10.11)`, `integration (PHP 8.5, MariaDB 10.11)`,
-    `integration (PHP 8.3, MySQL 8.4)`, `integration (PHP 8.5, MySQL 8.4)`, `pins`
-  * `vendor.yml`: `vendor-up-to-date`
-  * `container.yml`: `test` (not `publish`, which does not run for pull requests)
+  the tests have run. The required checks are
+  * `tests-passed` (`tests.yml`): succeeds only if all other jobs of the file (`images`, the `php-lint`,
+    `phpstan`, `integration` and `apache-access` jobs, each version of a matrix on its own) did. New or renamed jobs and new PHP or
+    database versions need no change of the ruleset, as long as they are among its `needs`
+  * `vendor-up-to-date` (`vendor.yml`)
+  * `test` (`container.yml`; not `publish`, which does not run for pull requests)
 
-  When the PHP or database versions of `tests.yml` change, the names change too: update the
-  ruleset along with them, or no pull request can be merged (a required check which never
-  runs stays "expected"). GitHub also suggests names of earlier runs (e.g. `php-lint` without
-  a version), which do not run any more.
+  A required check which never runs stays "expected" and blocks every pull request: if a job is
+  renamed, change the ruleset along with it. GitHub also suggests names of earlier runs (e.g. `php-lint`
+  without a version, `integration (PHP 8.5, MySQL 8.0)`), which do not run any more: do not require those.
 
 Only stable releases are tested: Dependabot cannot skip pre-releases of image tags (it proposed
 `php:8.6.0RC7-apache`), so the images of PHP, MariaDB and MySQL only get patch updates. A new minor or major version
-is changed by hand once it is released (the `Dockerfile` or `compose.yaml`, and the versions in `tests.yml`, see above);
+is changed by hand once it is released (the `Dockerfile` or `compose.yaml`, and the PHP versions in `tests.yml`, see above);
 `new-versions.yml` looks for them every week and opens an issue when there is one (only once for each set of newest
 versions, and only about stable versions; MariaDB and MySQL also publish short-lived ones, only the long-term ones
 are worth moving to).
 
-Dependabot does not look into the images in `tests.yml` and `tests/container.sh`: the MariaDB one is updated through
-`compose.yaml`, the MySQL one through `.github/dependabot/mysql/compose.yaml`, which only exists for that. After
-merging such an update, use the new version (and digest) in `tests.yml` (and `tests/container.sh`) too: the `pins`
-job fails until the versions agree. It also checks that the PHP version of the `Dockerfile` is one `tests.yml` tests.
+Dependabot does not look into workflows, so the database images of the tests are not pinned there: `tests.yml` and
+`tests/container.sh` use the MariaDB image of `compose.yaml`, and `tests.yml` the MySQL image of
+`.github/dependabot/mysql/compose.yaml`, which only exists for that. A pull request of Dependabot therefore tests
+the image it proposes. The `images` job (`.github/scripts/images.py`) reads them, and also checks that the PHP version
+of the `Dockerfile` is one `tests.yml` tests.
 
 Minor and major updates, npm updates (`vendor/` has to be regenerated, see `dependabot.yml`) and
 updates of only the image digest are left to be merged by hand. Those are rebuilds of the same version (new base

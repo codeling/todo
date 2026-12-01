@@ -1,6 +1,6 @@
 # Only read by Dependabot (see dependabot.yml): it does not look into the images of the services in
 # .github/workflows/tests.yml, so the MySQL image of the integration tests is listed here too.
-# After merging an update, use the same version and digest in tests.yml (the "pins" job of tests.yml fails until then).
+# The integration tests (tests.yml) run with exactly this image: .github/scripts/images.py reads it from here.
 services:
   mysql:
     image: mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
