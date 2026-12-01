@@ -19,7 +19,8 @@ jobs:
 
   # the image of the current main branch: ghcr.io/<owner>/todo:latest
   publish:
-    if: github.event_name != 'pull_request'
+    # only main: a manual or dependabot-vendor.yml run on another branch must not replace :latest
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
     permissions:

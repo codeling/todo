@@ -1,0 +1,46 @@
+# Dependabot updates package.json / package-lock.json but cannot run 'npm run vendor', so the
+# committed vendor/ would be outdated and vendor.yml (and the UI test comparing the loaded jQuery
+# version) would fail. This regenerates vendor/ on Dependabot's branch and commits it.
+#
+# GitHub starts no workflows for pushes made with the workflow token, so the checks would never
+# run on the new commit (and the required checks would stay "expected"). The exceptions are
+# workflow_dispatch and repository_dispatch: the workflows that are required checks are started
+# explicitly below (and need a workflow_dispatch trigger for that).
+name: dependabot-vendor
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  vendor:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run vendor
+      - name: commit vendor/ and start the checks
+        run: |
+          if git diff --quiet -- vendor; then
+            echo "vendor/ is up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor
+          git commit -m "Regenerate vendor/ (npm run vendor)"
+          git push origin "HEAD:$BRANCH"
+          # the workflows of the required checks (see README.md)
+          for workflow in tests.yml vendor.yml container.yml; do
+            gh workflow run "$workflow" --ref "$BRANCH"
+          done

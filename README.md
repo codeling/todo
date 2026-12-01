@@ -290,5 +290,14 @@ Only stable releases are tested: Dependabot cannot skip pre-releases of image ta
 `php:8.6.0RC7-apache`), so the PHP image only gets patch updates, and a new PHP minor version is changed by hand
 once it is released (in the `Dockerfile` and the PHP versions of `tests.yml`, see above).
 
-Minor and major updates, npm updates (`vendor/` has to be regenerated, see `dependabot.yml`) and
-updates of only the image digest (rebuilds of the same version) are left to be merged by hand.
+Minor and major updates, npm updates and updates of only the image digest (rebuilds of the same
+version) are left to be merged by hand.
+
+Dependabot cannot run `npm run vendor`, so `dependabot-vendor.yml` regenerates `vendor/` on its
+branches and commits it. GitHub starts no workflows for pushes made with the workflow token, so that
+workflow then starts `tests.yml`, `vendor.yml` and `container.yml` by `workflow_dispatch` (which is
+allowed with that token), to run the required checks on the new commit. These workflows therefore need
+a `workflow_dispatch` trigger, and the `publish` job of `container.yml` only runs on `main`. A Dependabot
+branch created before these triggers existed cannot be dispatched: ask Dependabot for a rebase
+(`@dependabot rebase`). Dependabot stops updating a branch with commits of its own, so a conflict or
+a later version needs `@dependabot recreate`.

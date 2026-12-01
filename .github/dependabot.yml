@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # after merging an update, run 'npm ci && npm run vendor' and commit vendor/
+  # vendor/ is regenerated and committed to these pull requests by dependabot-vendor.yml
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
