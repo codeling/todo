@@ -92,7 +92,7 @@ rest of the file by hand, or restore the backup and start again. What the migrat
 `sql/uninstall.sql` removes it. The scripts of the first versions are in `sql/legacy/`; they cannot be
 replayed (see the note there), databases older than version 11 have to be upgraded by hand.
 The tests check that a database upgraded from version 11 or 12 has exactly the schema of a new installation.
-They run against MariaDB 10.11 and MySQL 8.0 (with the default `sql_mode`, which refuses the zero date
+They run against MariaDB 10.11 and MySQL 8.4 (with the default `sql_mode`, which refuses the zero date
 that the first versions used as a default: the migrations 012 and 013 work around that).
 
 A database on another host should be reached over TLS: see `$db_ssl` in `config.sample.php`.
@@ -274,24 +274,34 @@ build of `container.yml` publishes them. For that, enable in the repository sett
 * *General → Pull Requests → Allow auto-merge*
 * in the ruleset for `main` (*Rules → Rulesets*): *Require status checks to pass*, source
   *GitHub Actions*. Without required checks, GitHub would merge the pull requests at once, before
-  the tests have run. The checks are the job names, each version of a matrix job on its own:
-  * `tests.yml`: `php-lint (PHP 8.3)`, `php-lint (PHP 8.5)`, `phpstan`, `apache-access`,
-    `integration (PHP 8.3, MariaDB 10.11)`, `integration (PHP 8.5, MariaDB 10.11)`,
-    `integration (PHP 8.3, MySQL 8.0)`, `integration (PHP 8.5, MySQL 8.0)`
-  * `vendor.yml`: `vendor-up-to-date`
-  * `container.yml`: `test` (not `publish`, which does not run for pull requests)
+  the tests have run. The required checks are
+  * `tests-passed` (`tests.yml`): succeeds only if all other jobs of the file (`images`, the `php-lint`,
+    `phpstan`, `integration` and `apache-access` jobs, each version of a matrix on its own) did. New or renamed jobs and new PHP or
+    database versions need no change of the ruleset, as long as they are among its `needs`
+  * `vendor-up-to-date` (`vendor.yml`)
+  * `test` (`container.yml`; not `publish`, which does not run for pull requests)
 
-  When the PHP or database versions of `tests.yml` change, the names change too: update the
-  ruleset along with them, or no pull request can be merged (a required check which never
-  runs stays "expected"). GitHub also suggests names of earlier runs (e.g. `php-lint` without
-  a version), which do not run any more.
+  A required check which never runs stays "expected" and blocks every pull request: if a job is
+  renamed, change the ruleset along with it. GitHub also suggests names of earlier runs (e.g. `php-lint`
+  without a version, `integration (PHP 8.5, MySQL 8.0)`), which do not run any more: do not require those.
 
 Only stable releases are tested: Dependabot cannot skip pre-releases of image tags (it proposed
-`php:8.6.0RC7-apache`), so the PHP image only gets patch updates, and a new PHP minor version is changed by hand
-once it is released (in the `Dockerfile` and the PHP versions of `tests.yml`, see above).
+`php:8.6.0RC7-apache`), so the images of PHP, MariaDB and MySQL only get patch updates. A new minor or major version
+is changed by hand once it is released (the `Dockerfile` or `compose.yaml`, and the PHP versions in `tests.yml`, see above);
+`new-versions.yml` looks for them every week and opens an issue when there is one (only once for each set of newest
+versions, and only about stable versions; MariaDB and MySQL also publish short-lived ones, only the long-term ones
+are worth moving to).
 
-Minor and major updates, npm updates and updates of only the image digest (rebuilds of the same
-version) are left to be merged by hand.
+Dependabot does not look into workflows, so the database images of the tests are not pinned there: `tests.yml` and
+`tests/container.sh` use the MariaDB image of `compose.yaml`, and `tests.yml` the MySQL image of
+`.github/dependabot/mysql/compose.yaml`, which only exists for that. A pull request of Dependabot therefore tests
+the image it proposes. The `images` job (`.github/scripts/images.py`) reads them, and also checks that the PHP version
+of the `Dockerfile` is one `tests.yml` tests.
+
+Minor and major updates, npm updates and
+updates of only the image digest are left to be merged by hand. Those are rebuilds of the same version (new base
+system packages), which Dependabot titles "Bump mariadb from 10.11.19 to 10.11.19": the version is the same, the
+digest after `@sha256:` is not. They can be merged once the checks have passed.
 
 Dependabot cannot run `npm run vendor`, so `dependabot-vendor.yml` regenerates `vendor/` on its
 branches and commits it. GitHub starts no workflows for pushes made with the workflow token, so that

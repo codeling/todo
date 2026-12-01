@@ -7,6 +7,9 @@ set -eu
 DOCKER=${DOCKER:-docker}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${1:-}
+# the database image of compose.yaml (pinned there by version and digest, which Dependabot updates)
+DB_IMAGE=$(sed -n 's/^ *image: *\(mariadb:[0-9.]*@sha256:[0-9a-f]*\) *$/\1/p' "$REPO/compose.yaml")
+[ -n "$DB_IMAGE" ] && [ "$(printf '%s\n' "$DB_IMAGE" | wc -l)" -eq 1 ] || { echo "no single pinned mariadb image in compose.yaml"; exit 1; }
 ID=todo-test-$$
 PORT=${CONTAINER_TEST_PORT:-8091}
 FAIL=0
@@ -21,7 +24,7 @@ fi
 $DOCKER network create $ID >/dev/null
 $DOCKER run -d --name $ID-db --network $ID \
     -e MARIADB_DATABASE=todo -e MARIADB_USER=todo -e MARIADB_PASSWORD=db-secret -e MARIADB_RANDOM_ROOT_PASSWORD=1 \
-    -v "$REPO/sql/install.sql:/docker-entrypoint-initdb.d/install.sql:ro" mariadb:10.11.19@sha256:0d0945c57f75b3a3b9ebe71aedaaad005fa5305054e8fca3d2e42a8c92b43b5e >/dev/null
+    -v "$REPO/sql/install.sql:/docker-entrypoint-initdb.d/install.sql:ro" "$DB_IMAGE" >/dev/null
 # the init script runs on a temporary server first, so wait for the real one
 for i in $(seq 1 60); do
     $DOCKER exec $ID-db healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 &&

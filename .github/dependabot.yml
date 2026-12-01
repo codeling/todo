@@ -22,8 +22,7 @@ updates:
       # is released, along with the PHP versions of tests.yml (and the required checks, see README.md)
       - dependency-name: "php"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-  # the database image of compose.yaml (tests.yml and tests/container.sh use the same one:
-  # update them along with it)
+  # the database image of compose.yaml (tests.yml and tests/container.sh read it from there)
   - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
@@ -33,4 +32,15 @@ updates:
       # patch releases: a new major or minor version upgrades the data files in the volume, which
       # cannot be undone. Upgrade to the next long-term release by hand (backup first, README.md)
       - dependency-name: "mariadb"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  # the MySQL image of the integration tests: Dependabot does not look into workflows, so it is listed in
+  # .github/dependabot/mysql/compose.yaml, and tests.yml reads it from there (like the MariaDB one from compose.yaml)
+  - package-ecosystem: "docker-compose"
+    directory: "/.github/dependabot/mysql"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # only the patch releases of the version in use (8.4 is a long-term release; the 9.x and 26.x ones are
+      # short-lived). A new version is changed by hand, new-versions.yml opens an issue about it
+      - dependency-name: "mysql"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
