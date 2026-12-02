@@ -1,5 +1,9 @@
 name: vendor
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  # started by dependabot-vendor.yml (its push does not start the workflows)
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

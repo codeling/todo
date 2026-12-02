@@ -298,7 +298,16 @@ Dependabot does not look into workflows, so the database images of the tests are
 the image it proposes. The `images` job (`.github/scripts/images.py`) reads them, and also checks that the PHP version
 of the `Dockerfile` is one `tests.yml` tests.
 
-Minor and major updates, npm updates (`vendor/` has to be regenerated, see `dependabot.yml`) and
+Minor and major updates, npm updates and
 updates of only the image digest are left to be merged by hand. Those are rebuilds of the same version (new base
 system packages), which Dependabot titles "Bump mariadb from 10.11.19 to 10.11.19": the version is the same, the
 digest after `@sha256:` is not. They can be merged once the checks have passed.
+
+Dependabot cannot run `npm run vendor`, so `dependabot-vendor.yml` regenerates `vendor/` on its
+branches and commits it. GitHub starts no workflows for pushes made with the workflow token, so that
+workflow then starts `tests.yml`, `vendor.yml` and `container.yml` by `workflow_dispatch` (which is
+allowed with that token), to run the required checks on the new commit. These workflows therefore need
+a `workflow_dispatch` trigger, and the `publish` job of `container.yml` only runs on `main`. A Dependabot
+branch created before these triggers existed cannot be dispatched: ask Dependabot for a rebase
+(`@dependabot rebase`). Dependabot stops updating a branch with commits of its own, so a conflict or
+a later version needs `@dependabot recreate`.
