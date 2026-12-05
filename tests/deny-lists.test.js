@@ -9,7 +9,8 @@ const path = require('node:path');
 // and compares them with both lists (no server or database needed):
 // - endpoints = the queries/<name>.php URLs in the client JavaScript (*.js in the root and in js/);
 //   helpers = all other queries/*.php files
-// - pages = index.php and the root .php files which index.php references with src="" or href="";
+// - pages = index.php, the root .php files which index.php references with src="" or href="", and the root
+//   .php files which define TODO_PUBLIC_PAGE (login.php, logout.php, ...: reached without a login);
 //   include-only files = all other root .php files, except config*.php (denied by its own pattern)
 // tests/apache-access.sh derives the same lists, keep the rules in sync.
 const ROOT = path.join(__dirname, '..');
@@ -50,7 +51,8 @@ function matches(text, regex) {
 
 const endpoints = uniqueSorted(clientScripts().flatMap((f) => matches(read(f), /queries\/([A-Za-z0-9_-]+)\.php/g)));
 const helpers = phpNames('queries').filter((n) => !endpoints.includes(n));
-const pages = uniqueSorted(['index', ...matches(read('index.php'), /(?:src|href)="([A-Za-z0-9_.-]+)\.php["?#]/g)]);
+const pages = uniqueSorted(['index', ...matches(read('index.php'), /(?:src|href)="([A-Za-z0-9_.-]+)\.php["?#]/g),
+    ...phpNames('.').filter((n) => /^const TODO_PUBLIC_PAGE\b/m.test(read(n + '.php')))]);
 const includeOnly = phpNames('.').filter((n) => !pages.includes(n) && !n.startsWith('config'));
 
 // the one match of a regex in a file, or a failure which says what to look for

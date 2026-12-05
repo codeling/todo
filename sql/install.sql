@@ -1,18 +1,63 @@
+CREATE TABLE `users` (
+	`id` int NOT NULL AUTO_INCREMENT,
+	-- the identity: issuer and subject of the OpenID Connect provider (compared exactly, not ignoring case);
+	-- both empty for a user who was created with an e-mail address only (see scripts/users.php), until
+	-- the first login with that address
+	`iss` varchar(255) COLLATE utf8mb4_bin DEFAULT NULL,
+	`sub` varchar(255) COLLATE utf8mb4_bin DEFAULT NULL,
+	`email` varchar(320) DEFAULT NULL,
+	`email_verified` tinyint NOT NULL DEFAULT 0,
+	`name` varchar(255) NOT NULL DEFAULT '',
+	`is_admin` tinyint NOT NULL DEFAULT 0,
+	`disabled` tinyint NOT NULL DEFAULT 0,
+	`created_at` datetime NOT NULL,
+	`last_login_at` datetime DEFAULT NULL,
+	PRIMARY KEY (`id`),
+	UNIQUE KEY `users_identity` (`iss`, `sub`),
+	KEY `users_email` (`email`),
+	CONSTRAINT `users_check_email_verified` CHECK (`email_verified` IN (0, 1)),
+	CONSTRAINT `users_check_is_admin` CHECK (`is_admin` IN (0, 1)),
+	CONSTRAINT `users_check_disabled` CHECK (`disabled` IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+
+-- the groups of the users, as the provider says at their login (the claim $oidc_groups_claim)
+CREATE TABLE `oidc_groups` (
+	`id` int NOT NULL AUTO_INCREMENT,
+	`name` varchar(255) COLLATE utf8mb4_bin NOT NULL,
+	PRIMARY KEY (`id`),
+	UNIQUE KEY `oidc_groups_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+
+CREATE TABLE `oidc_group_members` (
+	`group_id` int NOT NULL,
+	`user_id` int NOT NULL,
+	PRIMARY KEY (`group_id`, `user_id`),
+	KEY `oidc_group_members_user_id` (`user_id`),
+	CONSTRAINT `oidc_group_members_group_id` FOREIGN KEY (`group_id`)
+		REFERENCES `oidc_groups` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+	CONSTRAINT `oidc_group_members_user_id` FOREIGN KEY (`user_id`)
+		REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+
 CREATE TABLE `list` (
 	`id` int NOT NULL AUTO_INCREMENT,
 	`name` VARCHAR(255),
+	-- the owner
 	`user_id` int NOT NULL,
 	PRIMARY KEY (`id`),
-	KEY `list_user_id` (`user_id`)
+	KEY `list_user_id` (`user_id`),
+	CONSTRAINT `list_user_id_users` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE `todo` (
 	`id` int NOT NULL AUTO_INCREMENT,
 	`creationDate` datetime NOT NULL,
+	`created_by` int DEFAULT NULL,
 	`description` varchar(255) NOT NULL DEFAULT '',
 	`effort` smallint unsigned NOT NULL DEFAULT 1,
 	`completed` tinyint NOT NULL DEFAULT 0,
 	`completionDate` datetime DEFAULT NULL,
+	`completed_by` int DEFAULT NULL,
 	`dueDate` date DEFAULT NULL,
 	-- 0: the due date only orders the list; 1: a real deadline (sections "Overdue" and "Today")
 	`dueFixed` tinyint NOT NULL DEFAULT 0,
@@ -23,15 +68,21 @@ CREATE TABLE `todo` (
 	`recurrenceInterval` smallint unsigned NOT NULL DEFAULT 1,
 	`recurrenceAnchor` tinyint NOT NULL DEFAULT 0,
 	`deleted` tinyint NOT NULL DEFAULT 0,
-	`list_id` int NOT NULL DEFAULT '0',
+	`list_id` int NOT NULL,
 	PRIMARY KEY (`id`),
 	-- the list query, reactivation and "empty trash" filter by list, completed and deleted:
 	KEY `todo_list_state` (`list_id`, `completed`, `deleted`),
 	-- statistics:
 	KEY `todo_completionDate` (`completionDate`),
 	KEY `todo_creationDate` (`creationDate`),
+	KEY `todo_created_by` (`created_by`),
+	KEY `todo_completed_by` (`completed_by`),
 	CONSTRAINT `todo_list_list_id` FOREIGN KEY (`list_id`)
 		REFERENCES `list` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+	CONSTRAINT `todo_created_by_users` FOREIGN KEY (`created_by`)
+		REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+	CONSTRAINT `todo_completed_by_users` FOREIGN KEY (`completed_by`)
+		REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
 	CONSTRAINT `todo_check_completed` CHECK (`completed` IN (0, 1)),
 	CONSTRAINT `todo_check_deleted` CHECK (`deleted` IN (0, 1)),
 	CONSTRAINT `todo_check_recurrenceAnchor` CHECK (`recurrenceAnchor` IN (0, 1)),
@@ -51,10 +102,14 @@ CREATE TABLE `recurringCopied` (
 
 CREATE TABLE `tags` (
 	`id` int AUTO_INCREMENT NOT NULL,
+	-- the owner: the tags of an entry are those of the owner of its list
+	`user_id` int NOT NULL,
 	`name` varchar(255) NOT NULL,
 	PRIMARY KEY (`id`),
-	-- case-insensitive (collation), like the lookup by name always was:
-	UNIQUE KEY `tags_name` (`name`)
+	-- per user; case-insensitive (collation), like the lookup by name always was:
+	UNIQUE KEY `tags_user_name` (`user_id`, `name`),
+	CONSTRAINT `tags_user_id_users` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+		ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE `todo_tags` (
@@ -69,11 +124,9 @@ CREATE TABLE `settings` (
 	PRIMARY KEY(`key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
-INSERT INTO `settings` (`key`, `value`) VALUES ("db.version", "17");
+INSERT INTO `settings` (`key`, `value`) VALUES ("db.version", "18");
 
--- default list of the default user (todo.list_id defaults to 0):
-SET SESSION sql_mode = CONCAT(@@sql_mode, ',NO_AUTO_VALUE_ON_ZERO');
-INSERT INTO `list` (`id`, `name`, `user_id`) VALUES (0, "Default", 0);
+-- (the users and their first lists are created when they log in for the first time)
 
 ALTER TABLE `todo_tags`
 	ADD FOREIGN KEY `todo_tags_tag_id` (tag_id)

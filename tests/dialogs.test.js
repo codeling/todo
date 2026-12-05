@@ -35,7 +35,7 @@ function seed() {
     resetDb();
     sql("INSERT INTO todo (creationDate, description, notes, startDate, list_id) VALUES (UTC_TIMESTAMP(), 'First entry', 'some notes', UTC_DATE(), 0), " +
         "(UTC_TIMESTAMP(), 'Second entry', NULL, UTC_DATE(), 0); " +
-        "INSERT INTO tags (name) VALUES ('work'), ('worry'), ('home'); " +
+        "INSERT INTO tags (user_id, name) VALUES (1, 'work'), (1, 'worry'), (1, 'home'); " +
         "INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE t.description='First entry' AND g.name='home'; " +
         // (the tags of the page are those of entries: a tag without one is not offered)
         "INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE t.description='Second entry' AND g.name IN ('work', 'worry')");
