@@ -35,18 +35,28 @@ function parseTags($tagString)
 }
 
 // $tagNames: result of parseTags()
-// The caller runs this in a transaction (withTransaction): it deletes the old assignments first,
+// The tags are those of the owner of the list the entry is in (so all entries of a list use the same tags, also
+// when it is shared later); an entry which moves to the list of another user gets the tags of that user with the same
+// names. The caller runs this in a transaction (withTransaction): it deletes the old assignments first,
 // which must not become visible without the new ones.
 function updateTags($db, $todo_id, $tagNames)
 {
     $todo_id = (int)$todo_id;
     dbExec($db, "DELETE FROM todo_tags WHERE todo_id=?", array($todo_id));
+    if (count($tagNames) === 0) {
+        return;
+    }
+    $owner = dbExec($db, "SELECT l.user_id FROM todo t JOIN list l ON l.id=t.list_id WHERE t.id=?",
+        array($todo_id))->get_result()->fetch_row();
+    if ($owner === null) {
+        throw new RuntimeException("updateTags: entry ".$todo_id." not found");
+    }
     foreach ($tagNames as $tagName)
     {
-        // tags.name is unique: an existing tag is found (and its id returned by insert_id) in
+        // (user_id, name) is unique: an existing tag is found (and its id returned by insert_id) in
         // one statement, so two requests creating the same tag can not create it twice
-        dbExec($db, "INSERT INTO tags (name) VALUES (?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",
-            array($tagName));
+        dbExec($db, "INSERT INTO tags (user_id, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",
+            array($owner[0], $tagName));
         $tag_id = $db->insert_id;
         dbExec($db, "INSERT IGNORE INTO todo_tags (todo_id, tag_id) VALUES (?, ?)", array($todo_id, $tag_id));
     }

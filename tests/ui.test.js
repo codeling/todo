@@ -61,7 +61,7 @@ test('HTML stored in the database is shown as text, not executed', async () => {
     sql("INSERT INTO todo (creationDate, description, notes, startDate, list_id) VALUES " +
         "(UTC_TIMESTAMP(), '<img src=x onerror=window.__xss=1>', '\"><img src=x onerror=window.__xss=2>', UTC_DATE(), 0); " +
         "SET @t=LAST_INSERT_ID(); " +
-        "INSERT INTO tags (name) VALUES ('<img src=x onerror=window.__xss=3>'); " +
+        "INSERT INTO tags (user_id, name) VALUES (1, '<img src=x onerror=window.__xss=3>'); " +
         "INSERT INTO todo_tags VALUES (@t, LAST_INSERT_ID()); " +
         "UPDATE list SET name='Work<img src=x onerror=window.__xss=4>' WHERE id=1; " +
         // text is stored as it is shown, so a stored "&amp;" is shown as "&amp;" (not decoded to "&")
@@ -190,7 +190,7 @@ test('a tag named like JSON is shown as a plain tag, it cannot inject HTML', asy
     for (const name of [attr, meta]) {
         sql("INSERT INTO todo (creationDate, description, startDate, list_id) VALUES (UTC_TIMESTAMP(), 'tagged', UTC_DATE(), 0); " +
             "SET @t=LAST_INSERT_ID(); " +
-            `INSERT INTO tags (name) VALUES (${quote(name)}); INSERT INTO todo_tags VALUES (@t, LAST_INSERT_ID())`);
+            `INSERT INTO tags (user_id, name) VALUES (1, ${quote(name)}); INSERT INTO todo_tags VALUES (@t, LAST_INSERT_ID())`);
     }
     const page = await openPage();
     await page.waitForSelector('#todoList .tagChip');

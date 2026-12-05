@@ -44,7 +44,7 @@ function seed() {
         "(UTC_TIMESTAMP(), 'In the trash', NULL, UTC_DATE(), NULL, 0, 0, 1); " +
         "UPDATE todo SET completed=1, completionDate=UTC_TIMESTAMP() WHERE description='Done and repeating'; " +
         "UPDATE todo SET deleted=1 WHERE description='In the trash'; " +
-        "INSERT INTO tags (name) VALUES ('home'); INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE t.description='Plain'");
+        "INSERT INTO tags (user_id, name) VALUES (1, 'home'); INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE t.description='Plain'");
 }
 const row = (page, text) => page.locator('#todoList > li', { hasText: text });
 const idOf = (page, text) => page.evaluate((t) => todoApp.state.itemList.find((i) => i.todo.startsWith(t)).id, text);

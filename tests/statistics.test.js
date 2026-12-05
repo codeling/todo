@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { BASE, sql, sqlRows, resetDb } = require('./lib');
+const { BASE, sql, sqlRows, resetDb, authFetch } = require('./lib');
 
 const ROOT = path.join(__dirname, '..');
 const DAY = 86400000;
@@ -79,7 +79,7 @@ function parseCharts(html) {
 async function pageToday() {
     for (let i = 0; i < 3; i++) {
         const before = sql('SELECT UTC_DATE()').trim();
-        const res = await fetch(BASE + '/statistics.php');
+        const res = await authFetch(BASE + '/statistics.php');
         assert.equal(res.status, 200);
         const html = await res.text();
         if (sql('SELECT UTC_DATE()').trim() === before) {

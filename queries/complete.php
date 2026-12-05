@@ -12,7 +12,8 @@
         rejectRequest(409, "ENTRY_DELETED");
     }
     $stmt = dbExec($db, "UPDATE todo SET completed=?, ".
-        "completionDate=IF(?=1, UTC_TIMESTAMP(), NULL), version=?+1 WHERE id=? AND version=? AND deleted=0",
-        array($completed, $completed, $version, $id, $version));
+        "completionDate=IF(?=1, UTC_TIMESTAMP(), NULL), completed_by=IF(?=1, ?, NULL), version=?+1 ".
+        "WHERE id=? AND version=? AND deleted=0",
+        array($completed, $completed, $completed, todoUserId(), $version, $id, $version));
     requireSingleRow($stmt->affected_rows, "VERSION_CONFLICT", "MORE_THAN_ONE_ENTRY_CHANGED");
     sendOk(array('version' => $version + 1));

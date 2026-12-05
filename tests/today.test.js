@@ -40,7 +40,7 @@ function seed() {
         "(UTC_TIMESTAMP(), 'No due date', UTC_DATE(), NULL, 0, 0), " +
         "(UTC_TIMESTAMP(), 'Done', UTC_DATE(), DATE_SUB(UTC_DATE(), INTERVAL 1 DAY), 1, 0); " +
         "UPDATE todo SET completed=1, completionDate=UTC_TIMESTAMP() WHERE description='Done'; " +
-        "INSERT INTO tags (name) VALUES ('work'); " +
+        "INSERT INTO tags (user_id, name) VALUES (1, 'work'); " +
         "INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE t.description IN ('Fixed today', 'No due date')");
 }
 const row = (page, text) => page.locator('#todoList > li.todoItem', { hasText: text });

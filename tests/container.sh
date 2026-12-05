@@ -61,8 +61,9 @@ check "plain HTTP is rejected before asking for a password" 403 "$URL/index.php"
 check "plain HTTP with credentials" 403 -u "$AUTH" "$URL/index.php"
 check "HTTPS without credentials" 401 -H "$TLS" "$URL/index.php"
 check "HTTPS with wrong password" 401 -H "$TLS" -u alice:wrong "$URL/index.php"
-check "HTTPS with credentials" 200 -H "$TLS" -u "$AUTH" "$URL/index.php"
-check "data query (database connection)" 200 -H "$TLS" -u "$AUTH" "$URL/queries/query-lists.php"
+# (past the password of the web server, the application asks for its own login: OpenID Connect, login.php)
+check "HTTPS with credentials: sent to the login" 302 -H "$TLS" -u "$AUTH" "$URL/index.php"
+check "data query without login" 401 -H "$TLS" -u "$AUTH" "$URL/queries/query-lists.php"
 check "static file" 200 -H "$TLS" -u "$AUTH" "$URL/vendor/jquery/jquery.min.js"
 check "client module" 200 -H "$TLS" -u "$AUTH" "$URL/js/main.js"
 # (a module is only run if it is served as JavaScript; no-cache: see .htaccess)
