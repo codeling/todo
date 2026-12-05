@@ -1,6 +1,8 @@
 # Runs the application with a MariaDB database: docker compose up -d   (or podman compose)
-# See "Container" in README.md. Before you start it, create the two secret files:
-#   mkdir secrets && openssl rand -hex 24 > secrets/db_password && printf '%s' 'your password' > secrets/todo_password
+# See "Container" in README.md. Before you start it, register the application at your OpenID Connect provider
+# (redirect URI https://<your host>/oidc-callback.php), set TODO_OIDC_ISSUER and TODO_OIDC_CLIENT_ID below,
+# and create the two secret files:
+#   mkdir secrets && openssl rand -hex 24 > secrets/db_password && printf '%s' '<client secret>' > secrets/oidc_client_secret
 services:
   todo:
     # build: .   # to build the image from this checkout instead of pulling it
@@ -11,11 +13,15 @@ services:
     environment:
       TODO_DB_HOST: db
       TODO_DB_PASSWORD_FILE: /run/secrets/db_password
-      TODO_USER: alice
-      TODO_PASSWORD_FILE: /run/secrets/todo_password
+      # the provider the users log in with, and the application's client there
+      TODO_OIDC_ISSUER: https://login.example.org/realms/main
+      TODO_OIDC_CLIENT_ID: todo
+      TODO_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      # only the members of these groups may log in (empty: everyone the provider logs in)
+      # TODO_OIDC_ALLOWED_GROUPS: todo-users
       # the proxy in front of the application terminates TLS (see README.md)
       TODO_TRUST_FORWARDED_PROTO: "true"
-    secrets: [db_password, todo_password]
+    secrets: [db_password, oidc_client_secret]
     # only reachable from this machine: put the reverse proxy which terminates TLS in front of it.
     # Only publish it on other addresses if nothing but that proxy can reach it.
     ports:
@@ -48,8 +54,8 @@ services:
 secrets:
   db_password:
     file: ./secrets/db_password
-  todo_password:
-    file: ./secrets/todo_password
+  oidc_client_secret:
+    file: ./secrets/oidc_client_secret
 
 volumes:
   db:

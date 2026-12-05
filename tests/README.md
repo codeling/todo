@@ -57,13 +57,15 @@ not valid, a tampered state, groups, disabled users, the way back after the logi
 that users neither see nor change each other's lists, entries and tags.
 
 `sh tests/apache-access.sh` checks the access rules of `.htaccess`
-with a temporary Apache instance (run as root, needs `apache2` and `htpasswd`). It derives the
+with a temporary Apache instance (run as root, needs `apache2`). It derives the
 helpers, the endpoints and the include-only files of the root with the same rules as
-`tests/deny-lists.test.js`: the helpers must give 403, the endpoints 401 (200 with the password). It also checks that the old
+`tests/deny-lists.test.js`: the helpers must give 403, the pages and endpoints 200 over HTTPS (PHP is not run:
+the login is the application's job) and 403 over plain HTTP. It also checks that the old
 `statistik.php` is redirected (301) to `statistics.php`, and that the ES modules in `js/` are served
 as JavaScript with `Cache-Control: no-cache` (also with the 304 answer to a conditional request),
 which is how browsers learn about a changed module (only `js/main.js` has a version in its URL).
 
 `sh tests/container.sh [image]` tests the container image (`Dockerfile`) with a throwaway MariaDB
-container: HTTPS and authentication, hidden files, database connection, `scripts/migrate.php`. It needs
+container: HTTPS, the login settings (`TODO_OIDC_...`; the provider itself is not reachable there), hidden
+files, database connection, `scripts/migrate.php`. It needs
 docker (or `DOCKER=podman`); run by `.github/workflows/container.yml`.

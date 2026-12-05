@@ -121,7 +121,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y apache2 apache2-utils
+      - run: sudo apt-get update && sudo apt-get install -y apache2
       - run: sudo sh tests/apache-access.sh
 
   # the one check the ruleset of main requires: succeeds only if every job above did
