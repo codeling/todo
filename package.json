@@ -11,6 +11,6 @@
     "jquery": "4.1.0"
   },
   "devDependencies": {
-    "playwright": "1.65.1"
+    "playwright": "1.65.2"
   }
 }
