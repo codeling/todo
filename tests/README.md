@@ -11,6 +11,10 @@ Run by `.github/workflows/tests.yml`. Locally:
 3. `TODO_URL=http://127.0.0.1:8000 TODO_MYSQL="mysql -h127.0.0.1 -uroot -proot todo" npm test`
    (`TODO_MYSQL` is the client command line used to prepare and check the database).
 
+Many tests write dates relative to today and check the page a moment later, so `resetDb()` (`tests/lib.js`) does
+not let a test start in the last minute before midnight (UTC, or local on the machine of the tests): it waits until
+midnight has passed.
+
 Static analysis of the PHP code (level and exceptions in `phpstan.neon`): `phpstan analyse`
 ([PHPStan](https://phpstan.org/) 2, e.g. `phpstan.phar` of its releases).
 
