@@ -8,6 +8,9 @@ const { OIDC, sql, sqlRows, resetDb, oidcControl, login, session, post, get, cre
 // the checkout, like the application under test) and with logins through the provider of the tests.
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'users.php');
 
+// the text as a regular expression which matches exactly it
+const escapeRegExp = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+
 function users(...args) {
     const res = spawnSync('php', [SCRIPT, ...args], { encoding: 'utf8' });
     return { status: res.status, out: res.stdout, err: res.stderr };
@@ -30,7 +33,7 @@ test('list shows the users with their flags, lists and entries', async () => {
     const lines = assertUsersOk('list').trimEnd().split('\n');
     assert.match(lines[0], /^ID\s+NAME\s+E-MAIL\s+IDENTITY\s+FLAGS\s+LISTS\s+ENTRIES\s+LAST LOGIN/);
     assert.equal(lines.length, 4);
-    assert.match(lines[1], new RegExp(`^1\\s+Alice\\s+alice@example\\.org\\s+${OIDC.replace(/[.]/g, '\\.')}\\|sub-alice\\s+admin\\s+2\\s+0\\s+never$`));
+    assert.match(lines[1], new RegExp(`^1\\s+Alice\\s+alice@example\\.org\\s+${escapeRegExp(OIDC)}\\|sub-alice\\s+admin\\s+2\\s+0\\s+never$`));
     assert.match(lines[2], /^2\s+Bob\s+bob@example\.org\s+\S+\|sub-bob\s+disabled\s+1\s+1\s+\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
     assert.match(lines[3], /^3\s+carol@example\.org\s+-\s+not-bound\s+0\s+0\s+never$/);
 });
