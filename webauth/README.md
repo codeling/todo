@@ -14,6 +14,8 @@ No dependencies, PHP 8.1+, one `require_once`.
 | `WebAuth\ClientAddress` | the address of the client, behind trusted reverse proxies (`X-Forwarded-For`) |
 | `WebAuth\Password` | check a single password against a `password_hash()` hash (or a plain or legacy SHA-1 value) |
 | `WebAuth\LoginThrottle` | throttling of failed logins per client and overall, with records in a folder |
+| `WebAuth\Oidc` | login with OpenID Connect (authorization code flow with PKCE): Keycloak, Authentik, Authelia, Pocket ID, ... |
+| `WebAuth\Jwt` | verification of signed JSON Web Tokens with a JSON Web Key Set (RS256/384/512, ES256/384/512, EdDSA) |
 
 ## Including it in an app
 
@@ -127,6 +129,55 @@ if (isset($_POST['password'])) {
 - `ClientAddress::get()` only believes `X-Forwarded-For` for requests from `$trustedProxies` (entries
   like for `Ip::matches()`), and shortens IPv6 addresses to their /64.
 - `Ip::isInList($_SERVER['REMOTE_ADDR'], $allowedIPs)` for an allowlist of addresses.
+
+## Login with OpenID Connect
+
+For apps with user accounts and a session of their own, which leave the password (and second factors)
+to an OpenID Connect provider. `WebAuth\Oidc` is the client side of the authorization code flow with
+PKCE: no dependencies (openssl, and curl or PHP's HTTP streams; sodium for EdDSA keys).
+
+```php
+$oidc = new WebAuth\Oidc([
+    'issuer' => 'https://sso.example.org/realms/main',   // exactly as in the discovery document
+    'client_id' => 'myapp',
+    'client_secret' => $secret,                          // '' for a public client
+    'redirect_uri' => 'https://app.example.org/callback.php',
+    'scopes' => ['openid', 'profile', 'email'],
+    'cache_dir' => '/var/cache/myapp/oidc',              // discovery and keys; null: fetched at every login
+]);
+
+// login.php: remember the pending login in the session, send the user to the provider
+$request = $oidc->authorizationRequest();
+$_SESSION['oidc'] = $request['pending'];
+header('Location: ' . $request['url']);
+
+// callback.php
+try {
+    $result = $oidc->handleCallback($_GET, $_SESSION['oidc'] ?? null);
+} catch (WebAuth\OidcException $e) {
+    error_log($e->getMessage());   // for the log only; $e->getProviderError() is e.g. "access_denied"
+    // show a general message and a link to log in again
+    exit;
+}
+unset($_SESSION['oidc']);
+session_regenerate_id(true);
+$_SESSION['user'] = [$result['claims']['iss'], $result['claims']['sub']];
+```
+
+- The user is identified by **`iss` and `sub`** together. Don't use `email` or `preferred_username` as the
+  key of an account: they can change, and at some providers users can choose them.
+- `handleCallback()` checks the state, the `iss` parameter of the response (RFC 9207), the PKCE verifier
+  (by the provider), and the ID token: signature with the keys of the provider's `jwks_uri`, `iss`, `aud`,
+  `azp`, `exp`, `iat`, `nbf` (60 seconds of leeway) and `nonce`. "none", HMAC algorithms and keys which don't
+  fit the algorithm are refused. The key set is fetched again once if a token names an unknown key (rotation).
+- With `handleCallback($_GET, $pending, true)`, the claims of the userinfo endpoint are added (those the
+  ID token does not have), for providers which put `email` or `groups` only there.
+- **The session cookie must be `SameSite=Lax`**, not `Strict`: the provider sends the browser back from another
+  site, and with `Strict` the browser leaves the cookie out of that request, and of the redirect after it.
+- `logoutUrl($idToken, $postLogoutRedirectUri)`: where to send the user to end the session at the provider
+  too (null if it offers no `end_session_endpoint`).
+- `cache_dir` must be a folder of the app: it is created with 0700, and not used if other users can write to it.
+- Only `https://` addresses are accepted; `allow_http` is for tests with a local fake provider.
 
 ## Tests
 
