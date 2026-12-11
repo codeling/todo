@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 
 const BASE = process.env.TODO_URL || 'http://127.0.0.1:8000';
+// the OpenID Connect provider of the tests (tests/oidc-mock.js), the issuer in config.php of the application
+const OIDC = process.env.TODO_OIDC || 'http://127.0.0.1:8001';
 // command line of a MySQL/MariaDB client connected to the test database
 const MYSQL = (process.env.TODO_MYSQL || 'mysql -h127.0.0.1 -uroot -proot todo').split(' ');
 
@@ -28,20 +30,75 @@ async function sqlEventually(query, expected, timeout = 5000) {
     return result;
 }
 
+// The users of the tests: 1 alice and 2 bob (as tests/oidc-mock.js logs them in), 3 carol (who never logged in:
+// no subject, only the e-mail address, like a user created by scripts/users.php)
+const USERS = { alice: 1, bob: 2, carol: 3 };
+
 function resetDb() {
     sql("SET FOREIGN_KEY_CHECKS=0; TRUNCATE recurringCopied; TRUNCATE todo_tags; TRUNCATE tags; " +
-        "TRUNCATE todo; TRUNCATE list; SET FOREIGN_KEY_CHECKS=1; " +
+        "TRUNCATE todo; TRUNCATE list; TRUNCATE oidc_group_members; TRUNCATE oidc_groups; TRUNCATE users; SET FOREIGN_KEY_CHECKS=1; " +
+        "INSERT INTO users (id, iss, sub, email, email_verified, name, created_at) VALUES " +
+        `(1, '${OIDC}', 'sub-alice', 'alice@example.org', 1, 'Alice', UTC_TIMESTAMP()), ` +
+        `(2, '${OIDC}', 'sub-bob', 'bob@example.org', 1, 'Bob', UTC_TIMESTAMP()), ` +
+        "(3, NULL, NULL, 'carol@example.org', 0, '', UTC_TIMESTAMP()); " +
         "SET SESSION sql_mode=CONCAT(@@sql_mode, ',NO_AUTO_VALUE_ON_ZERO'); " +
-        // lists 0 and 1 belong to the (only, default) user 0, list 2 to another user
-        "INSERT INTO list (id, name, user_id) VALUES (0, 'Main', 0), (1, 'Work', 0), (2, 'Other', 1)");
+        // lists 0 and 1 belong to alice (the user of the tests), list 2 to bob
+        "INSERT INTO list (id, name, user_id) VALUES (0, 'Main', 1), (1, 'Work', 1), (2, 'Other', 2)");
 }
 
-// loads the page like a browser and returns session cookie and CSRF token
-async function session() {
-    const res = await fetch(BASE + '/index.php');
-    const cookie = res.headers.get('set-cookie').split(';')[0];
-    const token = (await res.text()).match(/name="csrf-token" content="([0-9a-f]+)"/)[1];
-    return { cookie, token };
+// changes what the provider does at the next login (see tests/oidc-mock.js)
+async function oidcControl(change) {
+    const res = await fetch(OIDC + '/control', { method: 'POST', body: JSON.stringify(change) });
+    assert.equal(res.status, 200);
+}
+
+// the session cookie a response sets ("todo_session=..."), or the one given
+function sessionCookie(res, cookie) {
+    const set = res.headers.getSetCookie().find((c) => c.startsWith('todo_session='));
+    return set ? set.split(';')[0] : cookie;
+}
+
+// Logs in like a browser (login.php, the provider, oidc-callback.php; the redirects one by one, as fetch keeps no
+// cookies) and returns the session cookie, the CSRF token of the page (null if the login failed) and the answer
+// of oidc-callback.php
+async function login(user = 'alice') {
+    let res = await fetch(BASE + '/login.php?login_hint=' + encodeURIComponent(user), { redirect: 'manual' });
+    let cookie = sessionCookie(res, null);
+    assert.equal(res.status, 302, 'login.php');
+    res = await fetch(res.headers.get('location'), { redirect: 'manual' });
+    assert.equal(res.status, 302, 'provider');
+    res = await fetch(res.headers.get('location'), { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
+    const callback = { status: res.status, location: res.headers.get('location'), text: await res.text() };
+    cookie = sessionCookie(res, cookie);
+    if (res.status !== 302) {
+        return { cookie, token: null, callback, user };
+    }
+    const page = await fetch(BASE + '/index.php', { headers: { Cookie: cookie }, redirect: 'manual' });
+    const token = ((await page.text()).match(/name="csrf-token" content="([0-9a-f]+)"/) || [])[1] || null;
+    return { cookie, token, callback, user };
+}
+
+// logs in as the user (default: alice, the user of the tests) and returns session cookie and CSRF token
+async function session(user = 'alice') {
+    const sess = await login(user);
+    assert.ok(sess.token, 'logged in as ' + user + ': ' + JSON.stringify(sess.callback));
+    return sess;
+}
+
+// the session of alice for the requests which don't name one; kept for all tests of a file (resetDb() keeps the
+// ids of the users, so the login stays valid)
+let defaultSession = null;
+async function defaultSess() {
+    if (defaultSession === null) {
+        defaultSession = await session();
+    }
+    return defaultSession;
+}
+
+// fetch() with the cookie of the session (the default one if none is given)
+async function authFetch(url, options = {}, sess = null) {
+    const s = sess || await defaultSess();
+    return fetch(url, { ...options, headers: { ...(options.headers || {}), Cookie: s.cookie } });
 }
 
 // the parsed JSON of a response body, null if it is not JSON
@@ -70,8 +127,9 @@ async function post(path, params, sess, token) {
     }));
 }
 
-async function get(path) {
-    return answer(await fetch(BASE + '/queries/' + path));
+// a GET request of the user of the session (alice if none is given)
+async function get(path, sess = null) {
+    return answer(await authFetch(BASE + '/queries/' + path, {}, sess));
 }
 
 // asserts that an endpoint did its work: status 200 and the JSON {"ok": true, ...fields}
@@ -103,4 +161,5 @@ function createdId(res, what) {
     return res.json.id;
 }
 
-module.exports = { BASE, sql, sqlRows, sqlEventually, resetDb, session, post, get, answer, assertOk, assertError, createdId };
+module.exports = { BASE, OIDC, USERS, sql, sqlRows, sqlEventually, resetDb, oidcControl, login, session, authFetch, post, get,
+    answer, assertOk, assertError, createdId };

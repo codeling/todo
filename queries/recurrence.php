@@ -66,9 +66,10 @@ function copyRecurringEntry($db, $id, $creationDate)
         // start date keeps its distance to the due date (or equals the due date if there is none)
         $nextDue = recurrenceNextSql("IF(recurrenceAnchor=0, completionDate, dueDate)");
         $copied = dbExec($db, "INSERT INTO todo ".
-                "(creationDate, description, startDate, completed, ".
+                "(creationDate, created_by, description, startDate, completed, ".
                 "dueDate, dueFixed, effort, notes, version, recurrenceMode, recurrenceInterval, recurrenceAnchor, list_id) ".
-            "SELECT ?, description, ".
+            // (the next occurrence counts as created by the one who created the entry)
+            "SELECT ?, created_by, description, ".
                 "COALESCE(DATE_SUB(".$nextDue.", INTERVAL DATEDIFF(dueDate, startDate) DAY), ".$nextDue."), ".
                 "0, ".   // completed
                 $nextDue.", ".

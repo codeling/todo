@@ -35,7 +35,7 @@ function seed({ trash = false } = {}) {
         "(UTC_TIMESTAMP(), 'Buy milk', UTC_DATE(), 0), (UTC_TIMESTAMP(), 'Write report', UTC_DATE(), 0), " +
         "(UTC_TIMESTAMP(), 'Call Bob', UTC_DATE(), 0), (UTC_TIMESTAMP(), 'Untagged', UTC_DATE(), 0), " +
         "(UTC_TIMESTAMP(), 'Work item', UTC_DATE(), 1); " +
-        "INSERT INTO tags (name) VALUES ('home'), ('work'), ('office'); " +
+        "INSERT INTO tags (user_id, name) VALUES (1, 'home'), (1, 'work'), (1, 'office'); " +
         "INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE " +
         "(t.description='Buy milk' AND g.name='home') OR (t.description='Write report' AND g.name='work') OR " +
         "(t.description='Call Bob' AND g.name IN ('home', 'work')) OR (t.description='Work item' AND g.name='office')");
@@ -120,7 +120,7 @@ test('the tag chips are only those of the entries which are shown, with their co
     // a tag of a completed entry which is too old to be shown, and of a second entry which is shown
     sql("INSERT INTO todo (creationDate, description, startDate, list_id, completed, completionDate) VALUES " +
         "(UTC_TIMESTAMP(), 'Ancient', UTC_DATE(), 0, 1, UTC_TIMESTAMP() - INTERVAL 100 DAY); " +
-        "INSERT INTO tags (name) VALUES ('archive'); " +
+        "INSERT INTO tags (user_id, name) VALUES (1, 'archive'); " +
         "INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE t.description='Ancient' AND g.name IN ('archive', 'home')");
     const page = await openPage();
     assert.deepEqual((await titles(page)).sort(), ['Buy milk', 'Call Bob', 'Untagged', 'Write report']);
@@ -139,7 +139,7 @@ test('many tag chips take at most two rows on a narrow screen, a button shows al
     resetDb();
     const names = Array.from({ length: 16 }, (_, i) => 'tag-number-' + String(i).padStart(2, '0'));
     sql("INSERT INTO todo (creationDate, description, startDate, list_id) VALUES (UTC_TIMESTAMP(), 'Many tags', UTC_DATE(), 0); " +
-        "INSERT INTO tags (name) VALUES " + names.map((n) => "('" + n + "')").join(', ') + "; " +
+        "INSERT INTO tags (user_id, name) VALUES " + names.map((n) => "(1, '" + n + "')").join(', ') + "; " +
         "INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g");
     const page = await openPage('/index.php', { viewport: { width: 360, height: 700 } });
     const rows = () => page.evaluate(() => new Set([...document.querySelectorAll('#tagbar .tagFilter')]
@@ -273,7 +273,7 @@ test('the dialog "Manage tags" lists the tags with their counts and leads to the
 for (const width of [320, 400]) {
     test(`at ${width}px the header fits, the page does not scroll sideways and the tabs and chips are big enough to tap`, async () => {
         seed({ trash: true });
-        sql("INSERT INTO list (id, name, user_id) VALUES (3, 'A list with a long name', 0), (4, 'Another one', 0), (5, 'And one more', 0)");
+        sql("INSERT INTO list (id, name, user_id) VALUES (3, 'A list with a long name', 1), (4, 'Another one', 1), (5, 'And one more', 1)");
         const page = await openPage('/index.php', { viewport: { width, height: 700 } });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the page is wider than the screen');
         for (const selector of ['#headerLine h1', '#todayOnly', '#loadIncomplete', '.themeswitch', '#menu_button']) {

@@ -13,14 +13,11 @@
 # Please note that you need to adapt
 # these values to your specific setup
 #
-# Security: the application has no login of
-# its own. Only deploy it behind HTTP
-# authentication and over HTTPS, see
+# Security: the users log in with OpenID
+# Connect (see "Login" below), and the
+# application only runs over HTTPS, see
 # .htaccess (Apache) or nginx.conf.sample.
-# Requests the web server did not authenticate
-# (no REMOTE_USER) are rejected, so a missing
-# or ignored web server configuration does not
-# leave your data open. Keep this file outside
+# Keep this file outside
 # of the web root if your setup allows it: set
 # the environment variable TODO_CONFIG to its
 # path (SetEnv in Apache, env[TODO_CONFIG] in
@@ -57,18 +54,57 @@ $language    = "en-US";
 # folder will be used to translate all strings
 
 ########################################
-# HTTPS and authentication checks (see webauth/README.md):
+# Login with OpenID Connect (Keycloak, Authentik, Authelia,
+# Pocket ID, ...; see README.md). Register the application
+# at the provider as a confidential client of the
+# authorization code flow, with
+#   redirect URI:             https://<host>/<path>/oidc-callback.php
+#   post logout redirect URI: https://<host>/<path>/logged-out.php
+# and the scopes below.
+#
+# the issuer, exactly as in the provider's discovery
+# document (mind a slash at the end):
+$oidc_issuer = "https://sso.example.org/realms/main";
+$oidc_client_id = "todo";
+# the secret of the client; or the path of a file which
+# contains it ($oidc_client_secret_file, preferred):
+$oidc_client_secret = "";
+# $oidc_client_secret_file = "/etc/todo/oidc_client_secret";
+#
+# the scopes ("openid" is always requested); add the one of
+# the groups claim, if the provider needs one (e.g. "groups"):
+# $oidc_scopes = array("openid", "profile", "email");
+#
+# the claim with the groups of the user, from the ID token or
+# the userinfo endpoint (which is asked at each login unless
+# $oidc_userinfo = false):
+# $oidc_groups_claim = "groups";
+# only members of these groups may log in (empty: everyone the
+# provider logs in gets an account):
+# $oidc_allowed_groups = array("todo-users");
+# members of these groups are administrators (empty: the
+# flag set by scripts/users.php is kept):
+# $oidc_admin_groups = array("todo-admins");
+#
+# the redirect URIs, if the ones derived from the request
+# are wrong (e.g. behind a proxy which changes the host):
+# $oidc_redirect_uri = "https://todo.example.org/oidc-callback.php";
+# $oidc_post_logout_redirect_uri = "https://todo.example.org/logged-out.php";
+#
+# seconds a login is valid (default 7 days); afterwards the
+# provider is asked again (usually without a question):
+# $session_max_age = 604800;
+#
+# only for tests with a provider on this machine (tests/oidc-mock.js),
+# never on a server: allow an http:// issuer
+# $oidc_allow_http = true;
+
+########################################
+# HTTPS check (see webauth/README.md):
 # requests which did not arrive over HTTPS are rejected.
 # only set this to false for local development or tests,
 # never on a public server:
 # $require_https = false;
-#
-# requests the web server did not authenticate are rejected.
-# only set this to false if the application is
-# protected in some other way than by HTTP
-# authentication of the web server (e.g. network
-# access control), and never on a public server.
-# $require_http_auth = false;
 
 ########################################
 # TLS-terminating proxy:
