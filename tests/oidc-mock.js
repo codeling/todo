@@ -59,8 +59,23 @@ function send(res, status, body, headers = {}) {
     res.end(json ? JSON.stringify(body) : body);
 }
 
+// Like a real provider, it only sends the browser to the addresses registered for the client: here those of an
+// application under test on this machine (any port, as tests/auth.test.js starts its own servers), the given page
+// of it. Returns the URL, or null if it is not one of them.
+function registeredUri(value, page) {
+    let url;
+    try {
+        url = new URL(value);
+    } catch (e) {
+        return null;
+    }
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    return local && ['http:', 'https:'].includes(url.protocol) && url.pathname.endsWith('/' + page) && !url.username && !url.password
+        ? url : null;
+}
+
 function redirect(res, url) {
-    res.writeHead(302, { Location: url });
+    res.writeHead(302, { Location: url.href });
     res.end();
 }
 
@@ -97,16 +112,16 @@ const server = http.createServer(async (req, res) => {
         }
         if (url.pathname === '/authorize') {
             const redirectUri = q.get('redirect_uri');
-            if (q.get('client_id') !== CLIENT_ID || !redirectUri || q.get('response_type') !== 'code'
+            const back = registeredUri(redirectUri, 'oidc-callback.php');
+            if (q.get('client_id') !== CLIENT_ID || !back || q.get('response_type') !== 'code'
                 || q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge') || !q.get('nonce')) {
                 return send(res, 400, 'invalid authorization request');
             }
-            const back = new URL(redirectUri);
             back.searchParams.set('state', q.get('state') || '');
             back.searchParams.set('iss', ISSUER);
             if (control.error) {
                 back.searchParams.set('error', control.error);
-                return redirect(res, back.href);
+                return redirect(res, back);
             }
             const code = crypto.randomBytes(16).toString('hex');
             codes.set(code, {
@@ -114,7 +129,7 @@ const server = http.createServer(async (req, res) => {
                 challenge: q.get('code_challenge'), redirectUri, created: Date.now(),
             });
             back.searchParams.set('code', code);
-            return redirect(res, back.href);
+            return redirect(res, back);
         }
         if (url.pathname === '/token' && req.method === 'POST') {
             const form = new URLSearchParams(await readBody(req));
@@ -147,8 +162,11 @@ const server = http.createServer(async (req, res) => {
         }
         if (url.pathname === '/logout') {
             lastLogout = Object.fromEntries(q);
-            const back = q.get('post_logout_redirect_uri');
-            return back ? redirect(res, back) : send(res, 200, 'logged out');
+            if (!q.has('post_logout_redirect_uri')) {
+                return send(res, 200, 'logged out');
+            }
+            const back = registeredUri(q.get('post_logout_redirect_uri'), 'logged-out.php');
+            return back ? redirect(res, back) : send(res, 400, 'post_logout_redirect_uri is not registered');
         }
         if (url.pathname === '/control') {
             if (req.method === 'GET') {
@@ -172,7 +190,9 @@ const server = http.createServer(async (req, res) => {
         }
         return send(res, 404, 'not found');
     } catch (e) {
-        return send(res, 500, String(e));
+        // (the details only in the log of the mock, as a real provider would do it)
+        console.error(e);
+        return send(res, 500, { error: 'server_error' });
     }
 });
 
