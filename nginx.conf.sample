@@ -1,19 +1,10 @@
 # nginx example for serving the application from /todo/
-# The application has no login of its own: protect it with HTTP authentication,
-# and only serve it over HTTPS (generic version: webauth/samples/nginx.conf.sample).
+# The users log in with OpenID Connect (login.php, see "Security: deployment" in README.md): the web server only
+# serves the application over HTTPS, and never serves its internal files.
 location /todo/ {
-    # only HTTPS, so that the password is never sent in cleartext
+    # only HTTPS, so that the session cookie is never sent in cleartext
     # (remove this if TLS is terminated in front of nginx)
     if ($scheme != "https") { return 301 https://$host$request_uri; }
-
-    # create with: htpasswd -B -C 12 -c /etc/nginx/todo.htpasswd <user>
-    # (-B: bcrypt; the default, MD5, is much easier to guess offline)
-    auth_basic "Todo";
-    auth_basic_user_file /etc/nginx/todo.htpasswd;
-    # There is no limit for wrong passwords. Slow guessing down with, in the http block:
-    #   limit_req_zone $binary_remote_addr zone=todo_auth:10m rate=5r/s;
-    # and here: limit_req zone=todo_auth burst=20 nodelay;
-    # (or use fail2ban, see README.md)
 
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
@@ -37,8 +28,8 @@ location /todo/ {
     # "expires -1" sends "Cache-Control: no-cache"; add_header would be the other way, but a location
     # with an add_header of its own no longer inherits the add_header lines above. A plain prefix
     # location (no ^~) yields to the regular expression locations, so their rules stay in force.
-    # Authentication is inherited from the enclosing location, the HTTPS redirect is not (if and
-    # return are not inherited by nested locations): it is repeated here.
+    # The HTTPS redirect is not inherited from the enclosing location (if and return are not inherited by
+    # nested locations): it is repeated here.
     location /todo/js/ {
         if ($scheme != "https") { return 301 https://$host$request_uri; }
         expires -1;
@@ -50,8 +41,6 @@ location /todo/ {
     location ~ \.php$ {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $request_filename;
-        # the application rejects requests without an authenticated user
-        fastcgi_param REMOTE_USER $remote_user;
         fastcgi_pass unix:/run/php/php-fpm.sock;
     }
 }

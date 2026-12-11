@@ -1,6 +1,7 @@
 # Simple To Do List
 
-A small PHP / MariaDB (MySQL) to-do list with lists, tags, recurring entries and statistics.
+A small PHP / MariaDB (MySQL) to-do list with lists, tags, recurring entries and statistics. The users log in
+with OpenID Connect (Keycloak, Authentik, Authelia, Pocket ID, ...); each user has their own lists, entries and tags.
 
 Dates of an entry: the **start** date hides it until then ("Peek upcoming" in the header shows those entries). The
 **due** date is either *soft*, which only orders the list and is never shown as overdue, or *fixed* ("Fixed date", the pin,
@@ -25,15 +26,17 @@ The icons are those of [codeling/webicons](https://github.com/codeling/webicons)
 git subtree: update it with `git subtree pull --prefix=webicons https://github.com/codeling/webicons main --squash`).
 
 On a phone the page can be put on the home screen (`manifest.webmanifest`, the icons `todo-*.png`): it then opens
-without the address bar. The manifest is requested with the credentials of the page, so it needs the same login.
+without the address bar. The manifest is requested with the session cookie of the page.
 
 ## Installation
 
 1. Create a database and load `sql/install.sql`.
-2. Copy `config.sample.php` to `config.php` and adapt it.
-3. Serve the directory with PHP 8.1+ (mysqli; the tests run on PHP 8.3 and 8.5) behind
-   **HTTP authentication and HTTPS**, see below.
-   Or run the [container](#container).
+2. Register the application at your OpenID Connect provider (see *Login with OpenID Connect* below).
+3. Copy `config.sample.php` to `config.php` and adapt it (database, provider).
+4. Serve the directory with PHP 8.1+ (mysqli, openssl, and curl or `allow_url_fopen`; the tests run on PHP 8.3
+   and 8.5) over **HTTPS**, see below. Or run the [container](#container).
+
+The users and their first list are created at their first login.
 
 The client (`js/`) is a set of ES modules which the browser loads from `js/main.js`; there is no build
 step. Only the URL of `js/main.js` carries a version, so the web server has to make browsers check the
@@ -87,6 +90,23 @@ rest of the file by hand, or restore the backup and start again. What the migrat
 * `017`: the due date of an entry can be fixed (a real deadline) or soft (it only orders the list): the column
   `dueFixed`. All existing due dates become soft, except those of recurring entries which repeat from their due
   date (like a bill), which become fixed. Afterwards, mark the other real deadlines in the dialog of the entry.
+* `018` (a PHP file): user accounts and the login with OpenID Connect replace the HTTP authentication of the web
+  server. Until now all users shared all data; the migration hands **all existing lists, entries and tags to one
+  user**, the owner of the old data, named with `--legacy-owner`:
+
+  ```sh
+  php scripts/migrate.php --legacy-owner=alice@example.org          # the user's e-mail address, or
+  php scripts/migrate.php --legacy-owner='https://sso.example.org/realms/main|<subject>'   # issuer|subject
+  ```
+
+  (or the environment variable `TODO_MIGRATE_LEGACY_OWNER`). An e-mail address creates a user who is bound to
+  the first login with exactly this e-mail address, if the provider says that it is verified (`email_verified`);
+  issuer and subject (the `sub` of the provider, e.g. the user ID in Keycloak) name the account exactly.
+  `--status` shows what would be handed over. Without the option the migration asks for the owner, or with
+  `--yes` stops before it changes anything (a database without entries needs no owner). Tags become per user
+  (two users can each have a tag "home"), and entries record who created and completed them. Configure the login
+  (see *Login with OpenID Connect*) and remove the HTTP authentication from the web server at the same time:
+  `.htaccess` and `nginx.conf.sample` no longer have it, but a copy of their rules in a virtual host does.
 
 `sql/install.sql` creates a new database with the layout of the latest version (and `db.version`);
 `sql/uninstall.sql` removes it. The scripts of the first versions are in `sql/legacy/`; they cannot be
@@ -102,24 +122,49 @@ redirect the old address, so bookmarks keep working. If you copied their rules i
 configuration, add that redirect, and the new include-only file `queries/statistics-data.php` to the files
 which are denied.
 
+## Login with OpenID Connect
+
+The users log in with an OpenID Connect provider (authorization code flow with PKCE, implemented in
+`webauth/src/Oidc.php`; there are no passwords in the application). Register the application at the provider
+as a confidential client ("web application") with:
+
+* **redirect URI** `https://<host>/<path>/oidc-callback.php`
+* **post-logout redirect URI** `https://<host>/<path>/logged-out.php` (the logout ends the session at the provider
+  too, if it offers that: `end_session_endpoint`)
+* **scopes** `openid profile email`; for groups also the scope or mapper which puts them into the ID token or the
+  userinfo response (the claim `groups`, `$oidc_groups_claim`)
+
+and set `$oidc_issuer`, `$oidc_client_id` and `$oidc_client_secret` (or `$oidc_client_secret_file`) in `config.php`
+(see `config.sample.php` for the other settings). Examples of the issuer:
+
+| Provider | `$oidc_issuer` | Groups |
+| --- | --- | --- |
+| Keycloak | `https://sso.example.org/realms/<realm>` | client scope with a "Group Membership" mapper (claim `groups`, without full path) |
+| Authentik | `https://auth.example.org/application/o/<application slug>/` | the scope `profile` contains `groups` |
+| Authelia | `https://auth.example.org` | scope `groups` (`$oidc_scopes = "openid profile email groups"`) |
+| Pocket ID | `https://id.example.org` | scope `groups` |
+
+Users are identified by issuer and subject (`sub`), never by e-mail address or name, which can change; the first
+login creates the user and a first list. Who may log in: everyone the provider logs in, or only the members of
+`$oidc_allowed_groups`; members of `$oidc_admin_groups` are administrators (for the user management later on).
+A login lasts `$session_max_age` (7 days); afterwards the browser is sent through the provider again, which
+usually logs the user in without asking. A user who is disabled in the database (`users.disabled`) loses the
+login at the next request.
+
 ## Security: deployment
 
-The application has **no login of its own**. It relies on the web server's HTTP authentication
-(`REMOTE_USER`) and rejects every request without it, as well as every request not made over
-HTTPS (`$require_https`). This is done by the shared library in `webauth/` (see below and
-`webauth/README.md`). It is the last line of defence only, set up the rest properly:
+The application rejects every request not made over HTTPS (`$require_https`, done by the shared library in
+`webauth/`, see below) and every request without a login (see above). That is the last line of defence only,
+set up the rest properly:
 
-* **HTTPS only.** Basic authentication sends the password with every request.
+* **HTTPS only.** The session cookie is sent with every request.
   `.htaccess` (Apache) and `nginx.conf.sample` already require it. The `X-Forwarded-Proto`
   header is never believed by them, as any client can send it; behind a proxy which
   terminates TLS see the notes in `.htaccess`, and `$trust_forwarded_proto` in `config.sample.php`.
-* **Strong password hashes:** `htpasswd -B -C 12 -c <file> <user>` (bcrypt). Keep the file outside of the web root.
-* **Limit password guessing.** Basic authentication has no lockout. Use fail2ban
-  (a filter on the `401` responses of the access log, or on `user ... authentication failure` in the
-  Apache error log), `mod_evasive`, or `limit_req` in nginx (see `nginx.conf.sample`).
-* **All users share all data.** The application does not separate the data of different
-  HTTP-authenticated users (`TodoConstants::DefaultUserID`): everyone who can log in can read,
-  change and delete everything.
+* **Protect the login at the provider**: passwords, two-factor authentication and the limit of failed logins are
+  the provider's job. Keep the client secret out of the web root (`$oidc_client_secret_file`).
+* **Each user sees their own data only**: the lists, entries and tags of a user (sharing comes later, see
+  `MULTIUSER-PLAN.md`). The administrators of the database and of the server can see everything.
 * **Block internal files in the web server, not only in `.htaccess`.** `.htaccess` is ignored
   if `AllowOverride` does not allow it; then `.git/`, `sql/`, `tests/`, `package*.json` and
   editor backups (`config.php~`) would be downloadable. Copy the rules of `.htaccess` into the
@@ -148,13 +193,14 @@ everywhere below). The CI workflow `container.yml` builds it for `amd64` and `ar
 the `main` branch (and once a week) and publishes it as `ghcr.io/codeling/todo:latest` (and `:sha-<commit>`); build it
 yourself with `docker build -t todo .`.
 
-The application only works over HTTPS and with HTTP authentication (see *Security*), so the container
-is meant to be used **behind a reverse proxy which terminates TLS** (nginx, Caddy, Traefik, ...)
-and **overwrites `X-Forwarded-Proto`**. Publish the port only to that proxy (`127.0.0.1:8080:8080`, or
-an internal network), and set `TODO_TRUST_FORWARDED_PROTO=true`: then requests with
-`X-Forwarded-Proto: https` count as HTTPS. Without the setting the container rejects every request as
-not secure. The password is checked by the container, the proxy only passes the `Authorization` header
-(and must not cache the responses).
+The application only works over HTTPS (see *Security*), so the container is meant to be used **behind a
+reverse proxy which terminates TLS** (nginx, Caddy, Traefik, ...) and **overwrites `X-Forwarded-Proto`**.
+Publish the port only to that proxy (`127.0.0.1:8080:8080`, or an internal network), and set
+`TODO_TRUST_FORWARDED_PROTO=true`: then requests with `X-Forwarded-Proto: https` count as HTTPS. Without the
+setting the container rejects every request as not secure. The proxy must pass the `Host` header on (the
+address of `oidc-callback.php` is derived from it, unless `TODO_OIDC_REDIRECT_URI` is set) and must not cache the
+responses. The users log in with OpenID Connect: register the application at the provider first (see
+*Login with OpenID Connect*).
 
 The quickest start is `compose.yaml` (the application and MariaDB, which creates the tables from
 `sql/install.sql` on its first start):
@@ -162,19 +208,20 @@ The quickest start is `compose.yaml` (the application and MariaDB, which creates
 ```sh
 mkdir secrets
 openssl rand -hex 24 > secrets/db_password
-printf '%s' 'a long password' > secrets/todo_password      # for the user "alice" (see TODO_USER)
-docker compose up -d                                       # http://127.0.0.1:8080, behind your proxy
+printf '%s' '<client secret>' > secrets/oidc_client_secret   # of the client at the provider
+# set TODO_OIDC_ISSUER and TODO_OIDC_CLIENT_ID in compose.yaml, then:
+docker compose up -d                                         # http://127.0.0.1:8080, behind your proxy
 ```
 
 With Caddy as the proxy: `todo.example.com { reverse_proxy 127.0.0.1:8080 }`.
-To try it without a proxy: `curl -u alice:<password> -H 'X-Forwarded-Proto: https' http://127.0.0.1:8080/`.
 
 Without compose, create the database as in *Installation* and start the container:
 
 ```sh
 docker run -d --name todo -p 127.0.0.1:8080:8080 \
     -e TODO_DB_HOST=db.example.com -e TODO_DB_PASSWORD_FILE=/run/secrets/db_password \
-    -e TODO_USER=alice -e TODO_PASSWORD_FILE=/run/secrets/todo_password \
+    -e TODO_OIDC_ISSUER=https://sso.example.org/realms/main -e TODO_OIDC_CLIENT_ID=todo \
+    -e TODO_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret \
     -e TODO_TRUST_FORWARDED_PROTO=true \
     -v "$PWD/secrets":/run/secrets:ro,Z \
     --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
@@ -188,18 +235,25 @@ docker run -d --name todo -p 127.0.0.1:8080:8080 \
 | `TODO_DB_SSL` | `true`: TLS for the database connection (`$db_ssl`) | `false` |
 | `TODO_LANGUAGE` | language, a file name of `lang/` without `.ini` | `en-US` |
 | `TODO_TRUST_FORWARDED_PROTO` | `true`: believe `X-Forwarded-Proto` (`$trust_forwarded_proto`, see above) | `false` |
-| `TODO_USER`, `TODO_PASSWORD` or `TODO_PASSWORD_FILE` | the user of the web interface (stored as a bcrypt hash) | required |
+| `TODO_OIDC_ISSUER`, `TODO_OIDC_CLIENT_ID` | the OpenID Connect provider and the client there (`$oidc_issuer`, `$oidc_client_id`) | required |
+| `TODO_OIDC_CLIENT_SECRET` or `TODO_OIDC_CLIENT_SECRET_FILE` | the secret of the client (the file is read when needed) | empty |
+| `TODO_OIDC_SCOPES`, `TODO_OIDC_GROUPS_CLAIM` | scopes (separated by spaces), the claim with the groups | `openid profile email`, `groups` |
+| `TODO_OIDC_ALLOWED_GROUPS`, `TODO_OIDC_ADMIN_GROUPS` | who may log in, who is an administrator (groups separated by commas) | everyone, nobody |
+| `TODO_OIDC_REDIRECT_URI`, `TODO_OIDC_POST_LOGOUT_REDIRECT_URI` | the addresses registered at the provider, if they differ from the derived ones | derived from the request |
+| `TODO_SESSION_MAX_AGE` | seconds a login is valid | `604800` (7 days) |
+| `TODO_MIGRATE_LEGACY_OWNER` | for `scripts/migrate.php`: the owner of the old data (migration 018) | none |
 
-Prefer the `..._FILE` variants (Docker / Podman secrets or mounted files) to plain passwords in the
-environment; the container removes the passwords from the environment of the web server. More users,
-or settings which have no variable (like `$db_ssl` with certificates), need files: mount a full
-`config.php` (see `config.sample.php`) at `/etc/todo/config.php` and an `htpasswd` file
-(`htpasswd -B -C 12 -c htpasswd alice`) at `/etc/todo/htpasswd`; they replace the variables above.
+Prefer the `..._FILE` variants (Docker / Podman secrets or mounted files) to plain secrets in the
+environment; the container removes the secrets from the environment of the web server. Settings which have
+no variable (like `$db_ssl` with certificates) need a file: mount a full `config.php` (see `config.sample.php`)
+at `/etc/todo/config.php`; it replaces the variables above.
 Rootless Podman and SELinux need `:Z` on such mounts, and the files must be readable by the user of
 the container (`podman unshare chown 33:33 <file>` or `chmod a+r`).
 
 The root file system can be read-only; only `/tmp` has to be writable (it holds the generated
-`config.php` and password file). Apache logs to the output of the container.
+`config.php`, the sessions and the cached keys of the provider). The sessions are lost when the container is
+replaced: the users are sent through the provider again, which usually logs them in without asking. Apache logs
+to the output of the container.
 
 ### Data, backup, import and upgrades
 
@@ -232,8 +286,10 @@ as in *Upgrading and backups*.
 
    ```sh
    docker compose run --rm todo php scripts/migrate.php --status
-   docker compose run --rm todo php scripts/migrate.php
+   docker compose run --rm todo php scripts/migrate.php --legacy-owner=alice@example.org
    ```
+
+   (`--legacy-owner` only for a database older than version 18, see *Upgrading and backups*).
 
    (with `compose.yaml` the database user may change the schema; with another database server set
    `TODO_MIGRATE_USER` and `TODO_MIGRATE_PASSWORD` with `-e`, see *Upgrading and backups*).
@@ -243,16 +299,19 @@ The same steps move the data back out: export it and import it into the other da
 
 **Upgrading the image:** make a backup, `docker compose pull && docker compose up -d`, then run
 `docker compose run --rm todo php scripts/migrate.php` (`--status` shows the pending migrations); the
-application needs the database of its own version, so do this right after the update.
+application needs the database of its own version, so do this right after the update. The upgrade to version 18
+replaces `TODO_USER` / `TODO_PASSWORD` by the login with OpenID Connect: set the `TODO_OIDC_...` variables
+(the container does not start without them), and name the owner of the existing data with
+`-e TODO_MIGRATE_LEGACY_OWNER=alice@example.org` or `--legacy-owner` (see migration `018` above).
 
-`sh tests/container.sh` tests the image (access rules, database connection, no root user).
+`sh tests/container.sh` tests the image (access rules, login settings, database connection, no root user).
 
 ## Shared authentication library
 
 `webauth/` is a copy of [php-webauth](https://github.com/codeling/php-webauth), which is shared
-with [W2](https://github.com/codeling/w2wiki), included as a git subtree. Besides the guard used here,
-it has CSRF tokens, IP allowlists, a password check and throttling of failed logins, for a
-login of the application's own later on. Change the library in its own repository, and update
+with [W2](https://github.com/codeling/w2wiki), included as a git subtree. The application uses its HTTPS guard,
+CSRF tokens, session cookie settings and the OpenID Connect client (`Oidc`, `Jwt`); it also has IP allowlists, a
+password check and throttling of failed logins. Change the library in its own repository, and update
 the copy with
 
 ```sh
