@@ -54,7 +54,8 @@ own PHPUnit tests are in `webauth/tests`, run in its repository), `tests/auth.te
 guard of the application (HTTPS, and no page or endpoint without a login); both start their own PHP servers
 (no database needed). `tests/login.test.js` tests the login and logout with the provider (ID tokens which are
 not valid, a tampered state, groups, disabled users, the way back after the login), `tests/isolation.test.js`
-that users neither see nor change each other's lists, entries and tags.
+that users neither see nor change each other's lists, entries and tags. `tests/users.test.js` runs
+`scripts/users.php` (with the `config.php` of the checkout, so against the database of the tests).
 
 `sh tests/apache-access.sh` checks the access rules of `.htaccess`
 with a temporary Apache instance (run as root, needs `apache2`). It derives the
