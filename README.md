@@ -151,6 +151,28 @@ A login lasts `$session_max_age` (7 days); afterwards the browser is sent throug
 usually logs the user in without asking. A user who is disabled in the database (`users.disabled`) loses the
 login at the next request.
 
+### Users
+
+There is no user management in the web interface yet; `scripts/users.php` does it on the command line (with the
+settings of `config.php`; in the container: `docker compose run --rm todo php scripts/users.php ...`):
+
+```sh
+php scripts/users.php list                                 # the users, their lists and entries, last login
+php scripts/users.php add bob@example.org --name=Bob       # before the first login (bound to it by e-mail)
+php scripts/users.php disable bob@example.org              # cannot log in any more, the data stays
+php scripts/users.php enable 2
+php scripts/users.php admin 2                              # or no-admin (the next login sets it from
+                                                           # $oidc_admin_groups, if that is set)
+php scripts/users.php transfer-lists 1 2                   # all lists, entries and tags of user 1 to user 2
+php scripts/users.php delete 2                             # only a user who has no lists
+```
+
+A user is named by the ID (see `list`), an e-mail address which only one user has, or `ISSUER|SUBJECT`. A user
+added with an e-mail address is bound to the first login with exactly this address, if the provider says that it
+is verified; `ISSUER|SUBJECT` names the account exactly. `transfer-lists` also fixes the choice of the owner of
+the old data in the migration 018. A deleted user is created again at the next login if the provider (and
+`$oidc_allowed_groups`) lets them in: disable a user to keep them out.
+
 ## Security: deployment
 
 The application rejects every request not made over HTTPS (`$require_https`, done by the shared library in
