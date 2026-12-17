@@ -551,6 +551,27 @@ button.tagChip {
 .menuItem[hidden] {
     display: none;
 }
+.menuSeparator {
+    margin: 4px 0;
+    border-top: 1px solid var(--border);
+}
+/* who is logged in (above "Log out") */
+.menuText {
+    padding: 6px 10px 2px;
+    color: var(--muted);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+/* the pages of the login (login failed, logged out: exitWithMessagePage() in todo-core.php) */
+.messagePage {
+    max-width: 36rem;
+    margin: 3rem auto;
+    padding: 0 16px;
+}
+.messagePage .dialogButton {
+    display: inline-block;
+    text-decoration: none;
+}
 /* messages (js/toast.js): at the bottom, in the top layer (a popover) so that a modal dialog does not cover them */
 .toasts {
     position: fixed;

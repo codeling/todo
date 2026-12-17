@@ -21,10 +21,24 @@ function sqlError(query) {
 
 test.beforeEach(resetDb);
 
-test('tag names are unique, ignoring case', () => {
-    sql("INSERT INTO tags (name) VALUES ('Work')");
-    assert.match(sqlError("INSERT INTO tags (name) VALUES ('Work')"), /Duplicate entry/);
-    assert.match(sqlError("INSERT INTO tags (name) VALUES ('work')"), /Duplicate entry/);
+test('tag names are unique per user, ignoring case', () => {
+    sql("INSERT INTO tags (user_id, name) VALUES (1, 'Work')");
+    assert.match(sqlError("INSERT INTO tags (user_id, name) VALUES (1, 'Work')"), /Duplicate entry/);
+    assert.match(sqlError("INSERT INTO tags (user_id, name) VALUES (1, 'work')"), /Duplicate entry/);
+    // another user has tags of his own
+    sql("INSERT INTO tags (user_id, name) VALUES (2, 'Work')");
+    assert.match(sqlError("INSERT INTO tags (user_id, name) VALUES (99, 'Work')"), /foreign key constraint fails/i);
+});
+
+test('the identity of a user (issuer and subject) is unique, and compared exactly', () => {
+    const insert = (iss, sub) => `INSERT INTO users (iss, sub, created_at) VALUES ('${iss}', '${sub}', UTC_TIMESTAMP())`;
+    assert.match(sqlError(insert('http://127.0.0.1:8001', 'sub-alice')), /Duplicate entry/);
+    // subjects which differ only in case are different users
+    sql(insert('http://127.0.0.1:8001', 'SUB-ALICE'));
+    sql(insert('https://other.example.org', 'sub-alice'));
+    // a list needs an existing user, who can not be deleted while he has lists
+    assert.match(sqlError("INSERT INTO list (name, user_id) VALUES ('x', 99)"), /foreign key constraint fails/i);
+    assert.match(sqlError('DELETE FROM users WHERE id=1'), /foreign key constraint fails/i);
 });
 
 test('entries with the same tag in a different case share the tag', async () => {
@@ -50,7 +64,7 @@ test('requests creating the same new tag at the same time create it once', async
 test('a tag cannot be renamed to the name of another tag', async () => {
     const sess = await session();
     sql("INSERT INTO todo (id, creationDate, description, list_id) VALUES (1, UTC_TIMESTAMP(), 'a', 0); " +
-        "INSERT INTO tags (id, name) VALUES (1, 'one'), (2, 'Two'); INSERT INTO todo_tags VALUES (1, 1)");
+        "INSERT INTO tags (id, user_id, name) VALUES (1, 1, 'one'), (2, 1, 'Two'); INSERT INTO todo_tags VALUES (1, 1)");
     for (const name of ['Two', 'two', ' TWO ']) {
         assertError(await post('edit-tag.php', { id: 1, tag_name: name }, sess), 409, 'A tag with this name already exists!');
     }
@@ -151,7 +165,9 @@ const migrationFile = (number) => path.join('sql', 'migrations', migrationFiles.
 // with and without the foreign key which update-009.sql added, and with data to repair
 const DB_OLD = 'todo_migration_old';
 const DB_FRESH = 'todo_migration_fresh';
-const TABLES = ['todo', 'list', 'tags', 'todo_tags', 'recurringCopied', 'settings'];
+const TABLES = ['todo', 'list', 'tags', 'todo_tags', 'recurringCopied', 'settings', 'users', 'oidc_groups', 'oidc_group_members'];
+// the user who gets the existing data in the migration 018
+const OWNER = '--legacy-owner=owner@example.org';
 
 // (the old layouts have a zero date as default, which a default MySQL 8 refuses to create: databases
 // of that age were created with an older sql_mode, so create them with one; the migrations
@@ -161,8 +177,10 @@ function createDb(name, script) {
         "SET SESSION sql_mode = REPLACE(REPLACE(@@sql_mode, 'NO_ZERO_DATE', ''), 'NO_ZERO_IN_DATE', ''); " + script);
 }
 
-const schemaOf = (db) => TABLES.map((table) =>
-    sql(`USE ${db}; SHOW CREATE TABLE ${table}`).replace(/ AUTO_INCREMENT=\d+/, '')).join('\n');
+// (the tables which exist: an old version has fewer, and a comparison with the new installation shows that)
+const schemaOf = (db) => TABLES.filter((table) =>
+    sql(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${db}' AND table_name='${table}'`).trim() === '1')
+    .map((table) => sql(`USE ${db}; SHOW CREATE TABLE ${table}`).replace(/ AUTO_INCREMENT=\d+/, '')).join('\n');
 
 const OLD_DATA = `
     INSERT INTO list (id, name, user_id) VALUES (1, 'x', 0);
@@ -181,15 +199,15 @@ test.describe('migrations', () => {
             createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v12.sql') +
                 (withListFk ? 'ALTER TABLE todo ADD FOREIGN KEY todo_list_list_id (list_id) REFERENCES list (id) ' +
                     'ON DELETE CASCADE ON UPDATE CASCADE;' : '') + OLD_DATA);
-            const res = migrate(DB_OLD, '--yes');
+            const res = migrate(DB_OLD, '--yes', OWNER);
             assert.equal(res.status, 0, res.err);
-            assert.match(res.out, /done, database version: 17/);
+            assert.match(res.out, /done, database version: 18/);
             // duplicates merged into the tag with the lowest id, their entries moved, orphans removed:
             assert.deepEqual(sqlRows(`SELECT id, name FROM ${DB_OLD}.tags ORDER BY id`), [['1', 'Work'], ['3', 'home'], ['5', 'unused']]);
             assert.deepEqual(sqlRows(`SELECT todo_id, tag_id FROM ${DB_OLD}.todo_tags ORDER BY 1, 2`), [['1', '1'], ['2', '1'], ['2', '3']]);
             assert.deepEqual(sqlRows(`SELECT todo_id FROM ${DB_OLD}.recurringCopied`), [['1']]);
             assert.equal(sql(`SELECT COUNT(*) FROM ${DB_OLD}.todo`).trim(), '2');
-            assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '17');
+            assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '18');
             assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
         });
     }
@@ -200,21 +218,21 @@ test.describe('migrations', () => {
             'INSERT INTO todo (id, creationDate, description, list_id, recurrenceMode) VALUES ' +
             days.map((d, i) => `(${i + 1}, UTC_TIMESTAMP(), 'r${d}', 0, ${d})`).join(', ') + ';');
         assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '11');
-        const res = migrate(DB_OLD, '--yes');
+        const res = migrate(DB_OLD, '--yes', OWNER);
         assert.equal(res.status, 0, res.err);
         assert.match(res.out, /applying 012-recurrence-interval\.sql \.\.\. ok/);
         // [unit (1 days, 2 weeks, 3 months, 4 years), interval] of each:
         assert.deepEqual(sqlRows(`SELECT recurrenceMode, recurrenceInterval FROM ${DB_OLD}.todo ORDER BY id`), [
             [0, 1], [1, 1], [2, 1], [1, 10], [2, 2], [3, 1], [3, 2], [3, 3], [3, 4], [3, 6], [4, 1], [4, 2], [4, 5],
         ].map((row) => row.map(String)));
-        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '17');
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '18');
         assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
     });
 
     test('the runner stops without changing the entries if one belongs to a list which does not exist', () => {
         createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v12.sql') + OLD_DATA +
             "INSERT INTO todo (id, creationDate, description, list_id) VALUES (3, UTC_TIMESTAMP(), 'orphan', 77);");
-        const res = migrate(DB_OLD, '--yes');
+        const res = migrate(DB_OLD, '--yes', OWNER);
         assert.equal(res.status, 1);
         assert.match(res.err, /foreign key constraint fails/i);
         assert.match(res.err, /013-integrity-and-indexes\.sql stopped at this error/);
@@ -258,7 +276,7 @@ test.describe('migrations', () => {
             INSERT INTO tags (id, name) VALUES (1, '&auml;pfel'), (2, 'äpfel'), (3, 'Tom &amp; Jerry'),
                 (4, '&amp;amp;'), (5, '&amp;'), (6, '&Ouml;l'), (7, 'unused &amp; co'), (8, 'öL');
             INSERT INTO todo_tags VALUES (1, 1), (1, 3), (2, 2), (2, 5), (2, 8), (3, 1), (3, 2), (4, 4), (4, 6), (4, 8);`);
-        const res = migrate(DB_OLD, '--yes');
+        const res = migrate(DB_OLD, '--yes', OWNER);
         assert.equal(res.status, 0, res.err);
         assert.match(res.out, /applying 016-plain-text\.php \.\.\. ok/);
         assert.deepEqual(sqlRows(`SELECT id, description, notes FROM ${DB_OLD}.todo ORDER BY id`), [
@@ -275,7 +293,7 @@ test.describe('migrations', () => {
         // the entries of the merged tags have the kept one, once
         assert.deepEqual(sqlRows(`SELECT todo_id, tag_id FROM ${DB_OLD}.todo_tags ORDER BY 1, 2`),
             [['1', '1'], ['1', '3'], ['2', '1'], ['2', '5'], ['2', '6'], ['3', '1'], ['4', '4'], ['4', '6']]);
-        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '17');
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '18');
         assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
     });
 
@@ -284,7 +302,7 @@ test.describe('migrations', () => {
             INSERT INTO todo (id, creationDate, description, list_id) VALUES (1, UTC_TIMESTAMP(), 'Stra&szlig;e', 0);
             INSERT INTO tags (id, name) VALUES (1, 'a&amp;b');
             DROP TABLE todo_tags;`);
-        const res = migrate(DB_OLD, '--yes');
+        const res = migrate(DB_OLD, '--yes', OWNER);
         assert.equal(res.status, 1);
         assert.match(res.err, /todo_tags/);
         assert.match(res.err, /016-plain-text\.php stopped at this error/);
@@ -303,12 +321,83 @@ test.describe('migrations', () => {
                 (4, UTC_TIMESTAMP(), 'completed, weekly from the due date', '2026-01-10', 1, 2, 1, 0),
                 (5, UTC_TIMESTAMP(), 'weekly from the completion', '2026-01-10', 0, 2, 0, 0),
                 (6, UTC_TIMESTAMP(), 'from the due date, but without one', NULL, 0, 2, 1, 0);`);
-        const res = migrate(DB_OLD, '--yes');
+        const res = migrate(DB_OLD, '--yes', OWNER);
         assert.equal(res.status, 0, res.err);
         assert.match(res.out, /applying 017-due-fixed\.sql \.\.\. ok/);
         assert.deepEqual(sqlRows(`SELECT id, dueFixed FROM ${DB_OLD}.todo ORDER BY id`),
             [['1', '0'], ['2', '0'], ['3', '1'], ['4', '1'], ['5', '0'], ['6', '0']]);
-        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '17');
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '18');
+        assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
+    });
+
+    // the data of version 17: lists of the user 0 (who never was a real user), entries and tags of them
+    const V17_DATA = `
+        INSERT INTO list (id, name, user_id) VALUES (1, 'Work', 0), (2, 'Made by hand', 5);
+        INSERT INTO todo (id, creationDate, description, list_id, completed, completionDate) VALUES
+            (1, UTC_TIMESTAMP(), 'a', 0, 1, UTC_TIMESTAMP()), (2, UTC_TIMESTAMP(), 'b', 1, 0, NULL), (3, UTC_TIMESTAMP(), 'c', 2, 0, NULL);
+        INSERT INTO tags (id, name) VALUES (1, 'Work'), (2, 'home');
+        INSERT INTO todo_tags VALUES (1, 1), (2, 1), (2, 2);`;
+
+    test('018 hands over all lists and tags to the user given with --legacy-owner (e-mail address)', () => {
+        createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v17.sql') + V17_DATA);
+        let res = migrate(DB_OLD, '--status', OWNER);
+        assert.match(res.out, /pending: 018-users\.php\n    hands over 3 list\(s\) with 3 entries and 2 tag\(s\) to owner@example\.org\n/);
+        res = migrate(DB_OLD, '--yes', OWNER);
+        assert.equal(res.status, 0, res.err);
+        assert.match(res.out, /applying 018-users\.php \.\.\. ok/);
+        // the user has no subject yet: the first login with the (verified) address gets this account
+        assert.deepEqual(sqlRows(`SELECT id, iss, sub, email FROM ${DB_OLD}.users`), [['1', null, null, 'owner@example.org']]);
+        assert.deepEqual(sqlRows(`SELECT id, name, user_id FROM ${DB_OLD}.list ORDER BY id`),
+            [['0', 'Default', '1'], ['1', 'Work', '1'], ['2', 'Made by hand', '1']]);
+        assert.deepEqual(sqlRows(`SELECT id, user_id, name FROM ${DB_OLD}.tags ORDER BY id`), [['1', '1', 'Work'], ['2', '1', 'home']]);
+        assert.equal(sql(`SELECT COUNT(*) FROM ${DB_OLD}.todo_tags`).trim(), '3');
+        assert.deepEqual(sqlRows(`SELECT id, created_by, completed_by FROM ${DB_OLD}.todo ORDER BY id`),
+            [['1', null, null], ['2', null, null], ['3', null, null]]);
+        assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
+    });
+
+    test('018 with ISSUER|SUBJECT: the user is that account at the provider', () => {
+        createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v17.sql') + V17_DATA);
+        const res = migrate(DB_OLD, '--yes', '--legacy-owner=https://sso.example.org/realms/main|8f1b-42');
+        assert.equal(res.status, 0, res.err);
+        assert.deepEqual(sqlRows(`SELECT id, iss, sub, email FROM ${DB_OLD}.users`), [['1', 'https://sso.example.org/realms/main', '8f1b-42', null]]);
+        assert.deepEqual(sqlRows(`SELECT DISTINCT user_id FROM ${DB_OLD}.list`), [['1']]);
+    });
+
+    test('018 stops before any change without an owner, or with an invalid one, if there are entries', () => {
+        createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v17.sql') + V17_DATA);
+        assert.match(migrate(DB_OLD, '--status').out, /needs the user who gets 3 list\(s\) with 3 entries and 2 tag\(s\): --legacy-owner=/);
+        for (const args of [[], ['--legacy-owner=not an address'], ['--legacy-owner=ftp://x|y'], ['--legacy-owner=https://x.example.org|']]) {
+            const res = migrate(DB_OLD, '--yes', ...args);
+            assert.equal(res.status, 1, args.join(' '));
+            assert.match(res.err, /018-users\.php stopped at this error/);
+            assert.match(res.err, /--legacy-owner/);
+            assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '17');
+            assert.equal(sql(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${DB_OLD}' AND table_name='users'`).trim(), '0');
+        }
+        // the environment variable (for the container) works like the option
+        const env = spawnSync('php', [path.join(__dirname, '..', 'scripts', 'migrate.php'), `--database=${DB_OLD}`, '--yes'],
+            { encoding: 'utf8', env: { ...process.env, TODO_MIGRATE_LEGACY_OWNER: 'env@example.org' } });
+        assert.equal(env.status, 0, env.stderr);
+        assert.deepEqual(sqlRows(`SELECT email FROM ${DB_OLD}.users`), [['env@example.org']]);
+    });
+
+    test('018 asks for the owner when it runs interactively', () => {
+        createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v17.sql') + V17_DATA);
+        const res = spawnSync('php', [path.join(__dirname, '..', 'scripts', 'migrate.php'), `--database=${DB_OLD}`],
+            { encoding: 'utf8', input: 'y\nasked@example.org\n' });
+        assert.equal(res.status, 0, res.stderr);
+        assert.match(res.stdout, /Which user gets the existing lists, entries and tags\?/);
+        assert.deepEqual(sqlRows(`SELECT email FROM ${DB_OLD}.users`), [['asked@example.org']]);
+    });
+
+    test('018 without entries and without an owner removes the empty lists and the tags', () => {
+        createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v17.sql') + "INSERT INTO tags (name) VALUES ('unused');");
+        const res = migrate(DB_OLD, '--yes');
+        assert.equal(res.status, 0, res.err);
+        assert.equal(sql(`SELECT COUNT(*) FROM ${DB_OLD}.list`).trim(), '0');
+        assert.equal(sql(`SELECT COUNT(*) FROM ${DB_OLD}.tags`).trim(), '0');
+        assert.equal(sql(`SELECT COUNT(*) FROM ${DB_OLD}.users`).trim(), '0');
         assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
     });
 
@@ -316,10 +405,11 @@ test.describe('migrations', () => {
         createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v14.sql'));
         let res = migrate(DB_OLD, '--status');
         assert.equal(res.status, 0, res.err);
-        assert.match(res.out, /database version: 14, latest: 17\npending: 015-date-columns\.sql\npending: 016-plain-text\.php\npending: 017-due-fixed\.sql\n$/);
+        assert.match(res.out, /database version: 14, latest: 18\npending: 015-date-columns\.sql\npending: 016-plain-text\.php\n/);
+        assert.match(res.out, /pending: 017-due-fixed\.sql\npending: 018-users\.php\n    removes 1 list\(s\) with 0 entries and 0 tag\(s\)/);
         assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '14');
-        assert.equal(migrate(DB_OLD, '--yes').status, 0);
-        res = migrate(DB_OLD, '--yes');
+        assert.equal(migrate(DB_OLD, '--yes', OWNER).status, 0);
+        res = migrate(DB_OLD, '--yes', OWNER);
         assert.equal(res.status, 0, res.err);
         assert.match(res.out, /nothing to do/);
     });
@@ -327,11 +417,11 @@ test.describe('migrations', () => {
     test('the runner refuses databases which are too old or too new, or not initialized', () => {
         createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v12.sql'));
         sql(`UPDATE ${DB_OLD}.settings SET value='10' WHERE \`key\`='db.version'`);
-        assert.match(migrate(DB_OLD, '--yes').err, /oldest one this script upgrades is 11/);
+        assert.match(migrate(DB_OLD, '--yes', OWNER).err, /oldest one this script upgrades is 11/);
         sql(`UPDATE ${DB_OLD}.settings SET value='99' WHERE \`key\`='db.version'`);
-        assert.match(migrate(DB_OLD, '--yes').err, /version 99 but this program only knows version 17/);
+        assert.match(migrate(DB_OLD, '--yes', OWNER).err, /version 99 but this program only knows version 18/);
         sql(`DROP DATABASE ${DB_OLD}; CREATE DATABASE ${DB_OLD}`);
-        const res = migrate(DB_OLD, '--yes');
+        const res = migrate(DB_OLD, '--yes', OWNER);
         assert.equal(res.status, 1);
         assert.match(res.err, /cannot read db\.version/);
     });

@@ -29,7 +29,8 @@ export const state = {
     // whether the incomplete ones are shown from all times
     reloadData: {
         age: 0,
-        list_id: 0,
+        // the first list of the user (index.php writes it into the page)
+        list_id: parseInt($('meta[name="todo-start-list"]').attr('content')) || 0,
         incomplete: false
     }
 };

@@ -54,7 +54,8 @@ FAIL=0
 # without changing this script:
 # - endpoints = queries/<name>.php called by the client JavaScript (*.js in the root and in js/)
 # - helpers = the other queries/*.php files
-# - pages = index.php and the root .php files referenced by index.php with src="" or href=""
+# - pages = index.php, the root .php files referenced by index.php with src="" or href="", and the root .php
+#   files which define TODO_PUBLIC_PAGE (login, logout, ...)
 # - include-only = the other root .php files, except config*.php
 endpoints=$({
     find "$REPO" -maxdepth 1 -name '*.js' -exec grep -hoE 'queries/[A-Za-z0-9_-]+\.php' {} + || true
@@ -64,8 +65,9 @@ endpoints=$({
 } | sed 's#^queries/##; s#\.php$##' | sort -u)
 pages=$({
     echo index
-    grep -Eo '(src|href)="[A-Za-z0-9_.-]+\.php["?#]' "$REPO/index.php" || true
-} | sed 's/^[a-z]*="//; s/\.php["?#]$//' | sort -u)
+    grep -Eo '(src|href)="[A-Za-z0-9_.-]+\.php["?#]' "$REPO/index.php" | sed 's/^[a-z]*="//; s/\.php["?#]$//' || true
+    grep -lE '^const TODO_PUBLIC_PAGE\b' "$REPO"/*.php | xargs -r -n1 basename | sed 's/\.php$//' || true
+} | sort -u)
 helpers=
 for f in "$REPO"/queries/*.php; do
     name=$(basename "$f" .php)

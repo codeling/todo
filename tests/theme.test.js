@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { BASE, sql, resetDb, session, post } = require('./lib');
+const { BASE, sql, resetDb, session, post, authFetch } = require('./lib');
 
 // The color scheme: system, light or dark (cookie todo_theme, queries/theme.php, js/theme.js, the custom properties
 // of todo.css). Needs the server and the database, see tests/README.md.
@@ -29,22 +29,22 @@ async function rawPost(sess, params, withToken = true) {
 
 test('the endpoint sets the cookie for a valid mode and refuses everything else', async () => {
     const sess = await session();
-    // no session, or no token: like the other endpoints
-    assert.equal((await rawPost(null, { mode: 'dark' })).status, 403);
+    // no login, or no token: like the other endpoints
+    assert.equal((await rawPost(null, { mode: 'dark' })).status, 401);
     assert.equal((await rawPost(sess, { mode: 'dark' }, false)).status, 403);
-    assert.equal((await fetch(BASE + '/queries/theme.php')).status, 405);
+    assert.equal((await authFetch(BASE + '/queries/theme.php', {}, sess)).status, 405);
 
     for (const mode of ['', 'blue', 'DARK', 'dark ']) {
         const res = await rawPost(sess, { mode });
         assert.equal(res.status, 400, JSON.stringify(mode));
         assert.equal(typeof (await res.json()).error, 'string');
-        assert.equal(res.headers.get('set-cookie'), null, 'no cookie for ' + JSON.stringify(mode));
+        assert.equal(res.headers.getSetCookie().find((c) => c.startsWith('todo_theme=')), undefined, 'no cookie for ' + JSON.stringify(mode));
     }
 
     const dark = await rawPost(sess, { mode: 'dark' });
     assert.equal(dark.status, 200);
     assert.deepEqual(await dark.json(), { ok: true, mode: 'dark' });
-    const cookie = dark.headers.get('set-cookie');
+    const cookie = dark.headers.getSetCookie().find((c) => c.startsWith('todo_theme='));
     assert.match(cookie, /^todo_theme=dark;/);
     assert.match(cookie, /HttpOnly/i);
     assert.match(cookie, /SameSite=Lax/i);
@@ -54,12 +54,15 @@ test('the endpoint sets the cookie for a valid mode and refuses everything else'
     // "auto" is the default and needs no cookie: the cookie is deleted
     const auto = await rawPost(sess, { mode: 'auto' });
     assert.equal(auto.status, 200);
-    assert.match(auto.headers.get('set-cookie'), /^todo_theme=;|^todo_theme=deleted;/);
-    assert.match(auto.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970|Max-Age=0|Expires=\w+, \d+-\w+-19/i);
+    const deleted = auto.headers.getSetCookie().find((c) => c.startsWith('todo_theme='));
+    assert.match(deleted, /^todo_theme=;|^todo_theme=deleted;/);
+    assert.match(deleted, /Expires=Thu, 01 Jan 1970|Max-Age=0|Expires=\w+, \d+-\w+-19/i);
 });
 
+// the page as the user of the tests sees it, with the given theme cookie
 async function html(pagePath, cookie) {
-    const res = await fetch(BASE + pagePath, cookie ? { headers: { Cookie: cookie } } : {});
+    const sess = await session();
+    const res = await fetch(BASE + pagePath, { headers: { Cookie: sess.cookie + (cookie ? '; ' + cookie : '') } });
     assert.equal(res.status, 200, pagePath);
     return res.text();
 }
@@ -246,7 +249,7 @@ for (const scheme of ['light', 'dark']) {
             "(UTC_TIMESTAMP(), 'Fixed later', NULL, UTC_DATE(), DATE_ADD(UTC_DATE(), INTERVAL 9 DAY), 1, 0), " +
             "(UTC_TIMESTAMP(), 'Done entry', NULL, UTC_DATE(), NULL, 0, 0)");
         sql("UPDATE todo SET completed=1, completionDate=UTC_TIMESTAMP() WHERE description='Done entry'; " +
-            "INSERT INTO tags (name) VALUES ('work'); INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE t.description='Plain entry'");
+            "INSERT INTO tags (user_id, name) VALUES (1, 'work'); INSERT INTO todo_tags SELECT t.id, g.id FROM todo t, tags g WHERE t.description='Plain entry'");
         const page = await openPage('/index.php?', { colorScheme: scheme, viewport: { width: 420, height: 800 } });
         await page.waitForSelector('#todoList > li');
         const checks = {

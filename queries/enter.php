@@ -18,11 +18,12 @@
     $list_id = (int)postParam('list_id');
     requireOwnList($db, $list_id);
     $sql = "INSERT INTO todo ".
-            "(creationDate, description, dueDate, dueFixed, startDate, effort, notes, list_id) ".
+            "(creationDate, created_by, description, dueDate, dueFixed, startDate, effort, notes, list_id) ".
         "VALUES ".
-            "(UTC_TIMESTAMP(), ?, ?, ?, COALESCE(?, UTC_DATE()), 0, NULL, ?)";   // effort 0: not estimated
-    $todo_id = withTransaction($db, function () use ($db, $sql, $todo, $due, $dueFixed, $start, $list_id, $tags) {
-        dbExec($db, $sql, array($todo, ($due == '') ? NULL : $due, $dueFixed,
+            "(UTC_TIMESTAMP(), ?, ?, ?, ?, COALESCE(?, UTC_DATE()), 0, NULL, ?)";   // effort 0: not estimated
+    $user_id = todoUserId();
+    $todo_id = withTransaction($db, function () use ($db, $sql, $user_id, $todo, $due, $dueFixed, $start, $list_id, $tags) {
+        dbExec($db, $sql, array($user_id, $todo, ($due == '') ? NULL : $due, $dueFixed,
             ($start == '') ? NULL : $start, $list_id));
         $todo_id = $db->insert_id;
         updateTags($db, $todo_id, $tags);

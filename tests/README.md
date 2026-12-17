@@ -2,14 +2,23 @@
 
 Run by `.github/workflows/tests.yml`. Locally:
 
-1. Create a database from `sql/install.sql`, write a matching `config.php`
-   (with `$require_http_auth = false; $require_https = false;`, as the PHP development
-   server does no HTTP authentication and no TLS), and start the application, e.g. `php -S 127.0.0.1:8000`.
-   The tests truncate all tables, so use a separate database.
-2. `npm ci` and `npx playwright install chromium`
+1. Create a database from `sql/install.sql`, copy `tests/config.test.php` to `config.php` (the database
+   `todo` of `root`/`root` on 127.0.0.1, no HTTPS as the PHP development server does no TLS, and the
+   OpenID Connect provider below; change the database settings if needed), and start the application,
+   e.g. `php -S 127.0.0.1:8000`. The tests truncate all tables, so use a separate database.
+2. Start the OpenID Connect provider of the tests: `node tests/oidc-mock.js` (port 8001). It logs every user
+   in without asking (the user is the `login_hint` of the login, `alice` if there is none) and can be made
+   to fail for the tests of failed logins (`POST /control`, see the file).
+3. `npm ci` and `npx playwright install chromium`
    (or set `CHROMIUM_PATH` to an installed Chromium).
-3. `TODO_URL=http://127.0.0.1:8000 TODO_MYSQL="mysql -h127.0.0.1 -uroot -proot todo" npm test`
-   (`TODO_MYSQL` is the client command line used to prepare and check the database).
+4. `TODO_URL=http://127.0.0.1:8000 TODO_MYSQL="mysql -h127.0.0.1 -uroot -proot todo" npm test`
+   (`TODO_MYSQL` is the client command line used to prepare and check the database; `TODO_OIDC` is the
+   address of the provider, default `http://127.0.0.1:8001`).
+
+The tests log in through the provider (`login()` and `session()` in `tests/lib.js`, which follow the
+redirects of `login.php`, the provider and `oidc-callback.php` like a browser): `resetDb()` creates the users
+alice (1) and bob (2), and carol (3), who has an e-mail address only (like a user created by the migration 018
+before the first login). Lists 0 and 1 belong to alice, list 2 to bob.
 
 Static analysis of the PHP code (level and exceptions in `phpstan.neon`): `phpstan analyse`
 ([PHPStan](https://phpstan.org/) 2, e.g. `phpstan.phar` of its releases).
@@ -37,13 +46,15 @@ passwords and database dumps are not copied into the container image (no server 
 `tests/deny-lists.test.js` checks that `.htaccess` and `nginx.conf.sample` deny exactly the files which
 are only included by other scripts: the `queries/*.php` files which the client JavaScript does not call
 (`queries/<name>.php` URLs in `*.js` in the root and in `js/`) and the root `.php` files which are neither
-referenced by `index.php` nor `config*.php`. A new helper which is not in both lists fails the test, and so
+referenced by `index.php` nor pages of the login (`TODO_PUBLIC_PAGE`) nor `config*.php`. A new helper which is not in both lists fails the test, and so
 does a stale name (no server or database needed).
 
 `tests/webauth.test.js` tests the guard of the `webauth/` library on its own (the library's
 own PHPUnit tests are in `webauth/tests`, run in its repository), `tests/auth.test.js` the
-check in the application. Both start its own PHP servers (no database needed) to test the check for
-an authenticated user.
+guard of the application (HTTPS, and no page or endpoint without a login); both start their own PHP servers
+(no database needed). `tests/login.test.js` tests the login and logout with the provider (ID tokens which are
+not valid, a tampered state, groups, disabled users, the way back after the login), `tests/isolation.test.js`
+that users neither see nor change each other's lists, entries and tags.
 
 `sh tests/apache-access.sh` checks the access rules of `.htaccess`
 with a temporary Apache instance (run as root, needs `apache2` and `htpasswd`). It derives the

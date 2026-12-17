@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { BASE, sql, sqlRows, resetDb, session, post, get, answer, assertOk, assertError, createdId } = require('./lib');
+const { BASE, sql, sqlRows, resetDb, session, post, get, answer, assertOk, assertError, createdId, authFetch } = require('./lib');
 
 const todoFields = (over) => Object.assign({
     todo: 'item', due: '', start: '', effort: 1, notes: '', tags: '',
@@ -11,12 +11,16 @@ const csrfError = 'Invalid or missing CSRF token, please reload the page!';
 
 test.beforeEach(resetDb);
 
-test('modifying endpoints reject requests without valid CSRF token', async () => {
+test('modifying endpoints reject requests without login or without valid CSRF token', async () => {
     const sess = await session();
     const endpoints = ['enter.php', 'update.php', 'complete.php', 'trash.php', 'empty-trash.php',
         'reactivate-one.php', 'reactivate-due.php', 'edit-tag.php', 'delete-tag.php', 'merge-tag.php'];
     for (const ep of endpoints) {
-        assertError(await post(ep, { id: 1 }), 403, csrfError, ep + ' without token');
+        // without the session there is no login: 401 with the address of the login (js/api.js goes there)
+        const anonymous = await post(ep, { id: 1 });
+        assert.equal(anonymous.status, 401, ep + ' without login');
+        assert.deepEqual(anonymous.json, { error: 'Your login has expired: please log in again.', login: '/login.php' }, ep);
+        assertError(await post(ep, { id: 1 }, sess, ''), 403, csrfError, ep + ' without token');
         assertError(await post(ep, { id: 1 }, sess, 'wrong'), 403, csrfError, ep + ' with wrong token');
         assertError(await get(ep + '?id=1'), 405, 'Method not allowed!', ep + ' via GET');
     }
@@ -263,16 +267,19 @@ test('tag endpoints validate their parameters', async () => {
     assert.equal(sql('SELECT name FROM tags').trim(), '<b>');
 });
 
-test('tags of other users, or shared with them, can not be changed', async () => {
+test('tags of other users can not be changed, and a tag of the same name is another tag', async () => {
     const sess = await session();
     const denied = 'Access denied: this list or entry does not belong to you!';
-    // 50 is only used by another user, 51 by both, 52 by nobody
-    sql("INSERT INTO tags (id, name) VALUES (50, 'foreign'), (51, 'shared'), (52, 'unused'); " +
+    // the tags of bob (user 2): 50 used by his entry, 51 and 52 by nobody
+    sql("INSERT INTO tags (id, user_id, name) VALUES (50, 2, 'foreign'), (51, 2, 'shared'), (52, 2, 'unused'); " +
         "INSERT INTO todo (id, creationDate, description, startDate, list_id) VALUES " +
         "(100, UTC_TIMESTAMP(), 'foreign', UTC_DATE(), 2); " +
         "INSERT INTO todo_tags (todo_id, tag_id) VALUES (100, 50), (100, 51)");
     await post('enter.php', { todo: 'own', due: '', start: '', tags: 'shared,mine', list_id: 0 }, sess);
     const mine = sqlRows("SELECT id FROM tags WHERE name='mine'")[0][0];
+    // alice got her own tag "shared", bob's is unchanged
+    assert.deepEqual(sqlRows("SELECT user_id FROM tags WHERE name='shared' ORDER BY user_id"), [['1'], ['2']]);
+    assert.deepEqual(sqlRows('SELECT tag_id FROM todo_tags WHERE todo_id=100 ORDER BY 1'), [['50'], ['51']]);
     const tagsBefore = sqlRows('SELECT id, name FROM tags ORDER BY id');
     const assignmentsBefore = sql('SELECT todo_id, tag_id FROM todo_tags ORDER BY 1, 2');
     for (const tag of [50, 51, 52]) {
@@ -363,7 +370,7 @@ test('database errors are not shown to the client', async () => {
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 
-test('endpoints answer with an HTTP status and JSON: 200, 403, 405, 409 and 422', async () => {
+test('endpoints answer with an HTTP status and JSON: 200, 401, 403, 405, 409 and 422', async () => {
     const sess = await session();
     const id = createdId(await post('enter.php', { todo: 'a', due: '', start: '', tags: 't', list_id: 0 }, sess));
     // [what, answer, status, names of the fields of the JSON]
@@ -384,7 +391,9 @@ test('endpoints answer with an HTTP status and JSON: 200, 403, 405, 409 and 422'
         // invalid input: 422
         ['empty todo', await post('enter.php', { todo: '', due: '', start: '', list_id: 0 }, sess), 422, ['error']],
         // no valid CSRF token: 403
-        ['no token', await post('trash.php', { id, trash: 0, version: 2 }), 403, ['error']],
+        ['no token', await post('trash.php', { id, trash: 0, version: 2 }, sess, ''), 403, ['error']],
+        // no login: 401
+        ['no login', await post('trash.php', { id, trash: 0, version: 2 }), 401, ['error', 'login']],
     ];
     for (const [what, res, status, fields] of cases) {
         assert.equal(res.status, status, what);
@@ -399,7 +408,7 @@ test('endpoints answer with an HTTP status and JSON: 200, 403, 405, 409 and 422'
         }
     }
     // a GET request for an endpoint which modifies data: 405 and the Allow header
-    const res = await fetch(BASE + '/queries/trash.php?id=' + id);
+    const res = await authFetch(BASE + '/queries/trash.php?id=' + id);
     assert.equal(res.status, 405);
     assert.equal(res.headers.get('content-type'), JSON_TYPE);
     assert.equal(res.headers.get('allow'), 'POST');
@@ -414,7 +423,7 @@ test('a database error answers 500: JSON for the endpoints, plain text for the p
         assertError(await post('reactivate-due.php', {}, sess), 500, 'Database error!');
         assertError(await get('query-todos.php?list_id=0'), 500, 'Database error!');
         // the statistics page is for people: no JSON
-        const res = await answer(await fetch(BASE + '/statistics.php'));
+        const res = await answer(await authFetch(BASE + '/statistics.php'));
         assert.equal(res.status, 500);
         assert.doesNotMatch(res.type, /json/);
         assert.match(res.text, /Database error!/);
@@ -428,25 +437,29 @@ test('a database error answers 500: JSON for the endpoints, plain text for the p
 
 test('data endpoints answer with a JSON content type', async () => {
     for (const path of ['query-lists.php', 'query-tags.php?list_id=0', 'query-todos.php?list_id=0']) {
-        const res = await fetch(BASE + '/queries/' + path);
+        const res = await authFetch(BASE + '/queries/' + path);
         assert.match(res.headers.get('content-type'), /^application\/json/, path);
         JSON.parse(await res.text());
     }
 });
 
 test('pages send security headers', async () => {
-    const res = await fetch(BASE + '/index.php');
+    const res = await authFetch(BASE + '/index.php');
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
     assert.match(res.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     // no inline styles or scripts: the statistics page draws its charts as SVG with attributes
     assert.match(res.headers.get('content-security-policy'), /style-src 'self';/);
     assert.doesNotMatch(res.headers.get('content-security-policy'), /unsafe-/);
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
-    assert.match(res.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/i);
+    // the session cookie (set when the login starts, and again after it): not for scripts; Lax, as the provider
+    // sends the browser back from another site (see session.php)
+    const start = await fetch(BASE + '/login.php', { redirect: 'manual' });
+    assert.match(start.headers.get('set-cookie'), /^todo_session=.*HttpOnly; SameSite=Lax/i);
+    assert.match(start.headers.get('cache-control'), /no-store/);
     // the page holds the CSRF token and all data: no caching; and no PHP version
     assert.equal(res.headers.get('cache-control'), 'private, no-store');
     assert.equal(res.headers.get('x-powered-by'), null);
-    const data = await fetch(BASE + '/queries/query-todos.php?list_id=0');
+    const data = await authFetch(BASE + '/queries/query-todos.php?list_id=0');
     assert.equal(data.headers.get('cache-control'), 'private, no-store');
 });
 
@@ -458,7 +471,7 @@ test('the statistics page works without and with entries', async () => {
             sql("INSERT INTO todo (creationDate, description, startDate, completed, completionDate, list_id) VALUES " +
                 "(UTC_TIMESTAMP(), 'open', UTC_DATE(), 0, NULL, 0), (UTC_TIMESTAMP(), 'done', UTC_DATE(), 1, UTC_TIMESTAMP(), 0)");
         }
-        const res = await fetch(BASE + '/statistics.php');
+        const res = await authFetch(BASE + '/statistics.php');
         assert.equal(res.status, 200);
         const html = await res.text();
         assert.doesNotMatch(html, /Database error/);
@@ -511,7 +524,7 @@ test('the tags of an entry are a JSON array: complete, ordered, and names with c
     const names = [...Array(50).keys()].map((i) => String(100 + i) + 'x'.repeat(247));
     createdId(await post('enter.php', { todo: 'many', due: '', start: '', tags: names.join(','), list_id: 0 }, sess));
     sql("INSERT INTO todo (id, creationDate, description, startDate, list_id) VALUES (900, UTC_TIMESTAMP(), 'none', UTC_DATE(), 0), " +
-        "(901, UTC_TIMESTAMP(), 'comma', UTC_DATE(), 0); INSERT INTO tags (id, name) VALUES (900, 'a,b'), (901, 'c'); " +
+        "(901, UTC_TIMESTAMP(), 'comma', UTC_DATE(), 0); INSERT INTO tags (id, user_id, name) VALUES (900, 1, 'a,b'), (901, 1, 'c'); " +
         "INSERT INTO todo_tags VALUES (901, 900), (901, 901)");
     const items = JSON.parse((await get('query-todos.php?list_id=0&incomplete=true')).text);
     assert.equal(items.length, 3);
