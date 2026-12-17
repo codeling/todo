@@ -20,6 +20,10 @@ redirects of `login.php`, the provider and `oidc-callback.php` like a browser): 
 alice (1) and bob (2), and carol (3), who has an e-mail address only (like a user created by the migration 018
 before the first login). Lists 0 and 1 belong to alice, list 2 to bob.
 
+Many tests write dates relative to today and check the page a moment later, so `resetDb()` (`tests/lib.js`) does
+not let a test start in the last minute before midnight (UTC, or local on the machine of the tests): it waits until
+midnight has passed.
+
 Static analysis of the PHP code (level and exceptions in `phpstan.neon`): `phpstan analyse`
 ([PHPStan](https://phpstan.org/) 2, e.g. `phpstan.phar` of its releases).
 
