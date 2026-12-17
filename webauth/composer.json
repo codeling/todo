@@ -1,6 +1,6 @@
 {
     "name": "codeling/php-webauth",
-    "description": "Authentication building blocks for small PHP web apps: web server authentication guard (REMOTE_USER), HTTPS check, CSRF tokens, IP allowlist, password check, throttling of failed logins",
+    "description": "Authentication building blocks for small PHP web apps: OpenID Connect login, web server authentication guard (REMOTE_USER), HTTPS check, CSRF tokens, IP allowlist, password check, throttling of failed logins",
     "type": "library",
     "license": "MIT",
     "require": {

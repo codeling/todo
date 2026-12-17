@@ -3,11 +3,14 @@
 # Settings (see "Container" in README.md):
 #   TODO_DB_HOST (db), TODO_DB_USER (todo), TODO_DB_PASSWORD, TODO_DB_NAME (todo), TODO_DB_SSL
 #   TODO_LANGUAGE (en-US), TODO_TRUST_FORWARDED_PROTO
-#   TODO_USER and TODO_PASSWORD: the one user of the web interface
-# TODO_DB_PASSWORD and TODO_PASSWORD can be replaced by TODO_DB_PASSWORD_FILE / TODO_PASSWORD_FILE
-# (Docker / Podman secrets). Files which replace the settings above:
+#   the login with OpenID Connect (see config.sample.php for each one):
+#   TODO_OIDC_ISSUER and TODO_OIDC_CLIENT_ID (needed), TODO_OIDC_CLIENT_SECRET, TODO_OIDC_SCOPES,
+#   TODO_OIDC_GROUPS_CLAIM, TODO_OIDC_ALLOWED_GROUPS, TODO_OIDC_ADMIN_GROUPS, TODO_OIDC_REDIRECT_URI,
+#   TODO_OIDC_POST_LOGOUT_REDIRECT_URI, TODO_SESSION_MAX_AGE (seconds)
+# TODO_DB_PASSWORD and TODO_OIDC_CLIENT_SECRET can be replaced by TODO_DB_PASSWORD_FILE /
+# TODO_OIDC_CLIENT_SECRET_FILE (Docker / Podman secrets). A file which replaces the settings above:
 #   /etc/todo/config.php   used instead of the generated config.php (see config.sample.php)
-#   /etc/todo/htpasswd     used instead of TODO_USER / TODO_PASSWORD (htpasswd -B -C 12 -c ...)
+# scripts/migrate.php reads TODO_MIGRATE_LEGACY_OWNER itself (the upgrade to version 18, see README.md).
 set -eu
 umask 077
 mkdir -p /tmp/todo /tmp/apache2
@@ -36,6 +39,13 @@ else
     esac
     TODO_DB_PASSWORD=$(file_env TODO_DB_PASSWORD)
     export TODO_DB_PASSWORD
+    if [ -n "${TODO_OIDC_CLIENT_SECRET:-}" ] && [ -n "${TODO_OIDC_CLIENT_SECRET_FILE:-}" ]; then
+        echo "todo: set either TODO_OIDC_CLIENT_SECRET or TODO_OIDC_CLIENT_SECRET_FILE, not both" >&2
+        exit 1
+    fi
+    case "${TODO_SESSION_MAX_AGE:-}" in
+        *[!0-9]*) echo "todo: TODO_SESSION_MAX_AGE must be a number of seconds" >&2; exit 1 ;;
+    esac
     # var_export quotes the values, so that they cannot inject code
     php -r '
         $e = function ($name, $default) { $v = getenv($name); return $v === false || $v === "" ? $default : $v; };
@@ -48,25 +58,34 @@ else
         echo "\$db_ssl = ", var_export($bool("TODO_DB_SSL"), true), ";\n";
         echo "\$language = ", var_export($e("TODO_LANGUAGE", "en-US"), true), ";\n";
         echo "\$trust_forwarded_proto = ", var_export($bool("TODO_TRUST_FORWARDED_PROTO"), true), ";\n";
+        $settings = array("oidc_issuer" => "TODO_OIDC_ISSUER", "oidc_client_id" => "TODO_OIDC_CLIENT_ID",
+            "oidc_client_secret" => "TODO_OIDC_CLIENT_SECRET",
+            // (the file is read when needed: the secret is not copied into config.php)
+            "oidc_client_secret_file" => "TODO_OIDC_CLIENT_SECRET_FILE",
+            "oidc_scopes" => "TODO_OIDC_SCOPES", "oidc_groups_claim" => "TODO_OIDC_GROUPS_CLAIM",
+            "oidc_allowed_groups" => "TODO_OIDC_ALLOWED_GROUPS", "oidc_admin_groups" => "TODO_OIDC_ADMIN_GROUPS",
+            "oidc_redirect_uri" => "TODO_OIDC_REDIRECT_URI",
+            "oidc_post_logout_redirect_uri" => "TODO_OIDC_POST_LOGOUT_REDIRECT_URI");
+        foreach ($settings as $setting => $name) {
+            if ($e($name, null) !== null) {
+                echo "\$", $setting, " = ", var_export($e($name, null), true), ";\n";
+            }
+        }
+        if ($e("TODO_SESSION_MAX_AGE", null) !== null) {
+            echo "\$session_max_age = ", (int)$e("TODO_SESSION_MAX_AGE", null), ";\n";
+        }
     ' > /tmp/todo/config.php
     export TODO_CONFIG=/tmp/todo/config.php
 fi
 
-# only the web server needs the user (not e.g. "php scripts/migrate.php")
-if [ "${1:-}" != apache2-foreground ]; then
-    :
-elif [ -f /etc/todo/htpasswd ]; then
-    ln -sf /etc/todo/htpasswd /tmp/todo/htpasswd
-else
-    password=$(file_env TODO_PASSWORD)
-    if [ -z "${TODO_USER:-}" ] || [ -z "$password" ]; then
-        echo "todo: the web interface needs a user: set TODO_USER and TODO_PASSWORD (or TODO_PASSWORD_FILE)," >&2
-        echo "todo: or mount an htpasswd file at /etc/todo/htpasswd" >&2
-        exit 1
-    fi
-    printf '%s\n' "$password" | htpasswd -i -B -C 12 -c /tmp/todo/htpasswd "$TODO_USER" >/dev/null
+# only the web server needs the login (not e.g. "php scripts/migrate.php")
+if [ "${1:-}" = apache2-foreground ] && [ ! -f /etc/todo/config.php ] &&
+        { [ -z "${TODO_OIDC_ISSUER:-}" ] || [ -z "${TODO_OIDC_CLIENT_ID:-}" ]; }; then
+    echo "todo: the users log in with OpenID Connect: set TODO_OIDC_ISSUER and TODO_OIDC_CLIENT_ID" >&2
+    echo "todo: (and TODO_OIDC_CLIENT_SECRET or TODO_OIDC_CLIENT_SECRET_FILE), see README.md" >&2
+    exit 1
 fi
 # the passwords are not needed any more: keep them out of the environment of Apache and PHP
-unset TODO_PASSWORD TODO_PASSWORD_FILE TODO_DB_PASSWORD TODO_DB_PASSWORD_FILE password
+unset TODO_DB_PASSWORD TODO_DB_PASSWORD_FILE TODO_OIDC_CLIENT_SECRET
 
 exec docker-php-entrypoint "$@"

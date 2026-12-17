@@ -1,9 +1,17 @@
-<?php include "todo-core.php"; $csrfToken = csrfToken(); ?>
+<?php
+include "todo-core.php";
+require_once "queries/db.php";
+$csrfToken = csrfToken();
+$db = todoDb();
+$user = dbExec($db, "SELECT name, email FROM users WHERE id=?", array(todoUserId()))->get_result()->fetch_assoc();
+$userName = $user['name'] !== '' ? $user['name'] : (string)$user['email'];
+?>
 <!DOCTYPE html>
 <html lang="<?php echo htmlspecialchars(todoConfig('language')); ?>"<?php echo(themeHtmlAttribute()); ?>>
   <head>
     <meta charset="UTF-8">
     <meta name="csrf-token" content="<?php echo htmlspecialchars($csrfToken); ?>">
+    <meta name="todo-start-list" content="<?php echo todoFirstListId($db, todoUserId()); ?>">
     <?php echo(themeHeadHtml()); ?>
     <title><?php echo(TodoConstants::AppName); ?></title>
     <!-- JQuery & JQuery UI -->
@@ -19,7 +27,7 @@
     <link rel="stylesheet" type="text/css" href="<?php echo(assetUrl("todo.css")); ?>" />
     <link rel="icon" href="todo.svg" type="image/svg+xml">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <!-- (the manifest is fetched with the credentials of the page: the web server asks for a login) -->
+    <!-- (the manifest is fetched with the credentials of the page: the session cookie) -->
     <link rel="manifest" href="<?php echo(assetUrl("manifest.webmanifest")); ?>" crossorigin="use-credentials">
     <link rel="apple-touch-icon" href="todo-180.png">
   </head>
@@ -42,6 +50,9 @@
               <button type="button" id="manageTags" class="menuItem"><?php echo(iconSvg("tag"));?><?php echo(TodoLang::_("MANAGE_TAGS"));?></button>
               <a href="statistics.php" id="statisticsLink" class="menuItem"><?php echo(iconSvg("chart"));?><?php echo(TodoLang::_("SHOW_STATISTICS"));?></a>
               <button type="button" id="showLog" class="menuItem"><?php echo(iconSvg("note"));?><?php echo(TodoLang::_("SHOW_LOG"));?></button>
+              <div class="menuSeparator" role="separator"></div>
+              <div id="currentUser" class="menuText"><?php echo(htmlspecialchars(TodoLang::_("LOGGED_IN_AS")));?> <span id="currentUserName"><?php echo(htmlspecialchars($userName));?></span></div>
+              <button type="button" id="logout" class="menuItem"><?php echo(iconSvg("back"));?><?php echo(TodoLang::_("LOGOUT"));?></button>
             </div>
           </div>
         </div>

@@ -2,7 +2,6 @@
 class TodoConstants {
     const AppName = "Simple To Do List";
     const AppTitle = "To Do";
-    const DefaultUserID = 0;
 }
 // PHP warnings and errors (which contain file paths) go to the log, not into the response;
 // set before anything else is loaded, so that also a missing config.php or language file does not show them
@@ -116,10 +115,80 @@ function dialogButtonHtml($id, $class, $label, $icon = null) {
 function dialogCancelButtonHtml() {
     return '<button type="button" class="dialogButton" data-dialog-close>'.htmlspecialchars(TodoLang::_("CANCEL")).'</button>';
 }
-// the ID of the user whose lists and entries are shown
-// TODO: get that from the current user account
-function todoUserId() {
-    return TodoConstants::DefaultUserID;
+// The path of the application on the server, without a slash at the end ("" if it is at the root): the path of the
+// requested script minus its path in the application (todo-core.php is in its root folder)
+function todoBasePath() {
+    $script = isset($_SERVER['SCRIPT_NAME']) && is_string($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : '/';
+    $file = isset($_SERVER['SCRIPT_FILENAME']) && is_string($_SERVER['SCRIPT_FILENAME']) ? realpath($_SERVER['SCRIPT_FILENAME']) : false;
+    $root = realpath(__DIR__);
+    if ($file !== false && $root !== false && strpos($file, $root.DIRECTORY_SEPARATOR) === 0) {
+        $inApp = str_replace(DIRECTORY_SEPARATOR, '/', substr($file, strlen($root)));
+        if (substr($script, -strlen($inApp)) === $inApp) {
+            return substr($script, 0, -strlen($inApp));
+        }
+    }
+    return rtrim(dirname($script), '/');
+}
+
+// The address of a page of the application, e.g. todoAppUrl('oidc-callback.php'): scheme and host of the request (https
+// unless $require_https is off and the request came over http)
+function todoAppUrl($page) {
+    $https = todoConfig('require_https') !== false || WebAuth\Https::isRequest($_SERVER, todoTrustsForwardedProto());
+    $host = isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'localhost';
+    return ($https ? 'https' : 'http').'://'.$host.todoBasePath().'/'.$page;
+}
+
+// The page to show after the login: the path the user asked for, if it is one of this application (no other host,
+// no "//"), else the start page
+function todoReturnPath($path) {
+    $base = todoBasePath().'/';
+    if (is_string($path) && strpos($path, $base) === 0 && strpos($path, '//') === false && strpos($path, '\\') === false
+        && preg_match('/[\x00-\x1f]/', $path) !== 1) {
+        return $path;
+    }
+    return $base;
+}
+
+// Stops a request without a valid login: a page is sent to the login (login.php, which comes back to it),
+// an endpoint (TODO_API_REQUEST) answers 401 with {"error": ..., "login": <address of login.php>}
+function todoRequireLogin() {
+    if (todoSessionUserId() === null) {
+        todoExitToLogin();
+    }
+}
+
+// Stops the request because there is no (valid) login, see todoRequireLogin()
+/** @return never */
+function todoExitToLogin() {
+    if (defined('TODO_API_REQUEST')) {
+        if (!headers_sent()) {
+            http_response_code(401);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo json_encode(array('error' => TodoLang::_("LOGIN_REQUIRED"), 'login' => todoBasePath().'/login.php'));
+        exit;
+    }
+    $requested = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+    header('Location: '.todoBasePath().'/login.php?return='.rawurlencode(todoReturnPath($requested)), true, 302);
+    exit;
+}
+
+// A small page with a message and a link, for the login pages (login failed, not allowed, logged out)
+/** @return never */
+function exitWithMessagePage($status, $title, $message, $linkText = null, $linkHref = null) {
+    if (!headers_sent()) {
+        http_response_code($status);
+        header('Content-Type: text/html; charset=utf-8');
+    }
+    echo '<!DOCTYPE html>'."\n".'<html lang="'.htmlspecialchars(todoConfig('language', 'en-US')).'"'.themeHtmlAttribute().'>'.
+        '<head><meta charset="UTF-8">'.themeHeadHtml().'<title>'.htmlspecialchars($title.' - '.TodoConstants::AppName).'</title>'.
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'.
+        '<link rel="stylesheet" type="text/css" href="'.htmlspecialchars(assetUrl("todo.css")).'">'.
+        '<link rel="icon" href="todo.svg" type="image/svg+xml"></head>'.
+        '<body><main class="todo_page messagePage"><h1>'.htmlspecialchars($title).'</h1><p>'.htmlspecialchars($message).'</p>'.
+        ($linkText === null ? '' : '<p><a class="dialogButton" href="'.htmlspecialchars($linkHref).'">'.htmlspecialchars($linkText).'</a></p>').
+        '</main></body></html>';
+    exit;
 }
 
 // pages and data of the application (and the CSRF token) must not be kept by browsers or proxies
@@ -132,16 +201,19 @@ header("X-Content-Type-Options: nosniff");
 header("X-Frame-Options: DENY");
 header("Referrer-Policy: same-origin");
 
-// The application has no login of its own, it relies on HTTP authentication of the web
-// server over HTTPS. Refuse to run if the request did not meet that, so that a missing
-// or ignored .htaccess / nginx setting does not leave all data open.
+// Only over HTTPS: refuse to run if the request did not come over it (the session cookie would travel in
+// cleartext), also if the web server setting which redirects to HTTPS is missing or ignored.
 WebAuth\ServerAuth::guard(array(
     'require_https' => todoConfig('require_https') !== false,
-    'require_auth' => todoConfig('require_http_auth') !== false,
+    'require_auth' => false,
     'trust_forwarded_proto' => todoTrustsForwardedProto(),
     'log_prefix' => 'todo',
     'messages' => array(
         'https' => TodoLang::_("HTTPS_REQUIRED"),
-        'auth' => TodoLang::_("AUTH_REQUIRED"),
     ),
 ));
+// The users log in with OpenID Connect (login.php). Every page and endpoint needs the login, except the pages of
+// the login itself, which define TODO_PUBLIC_PAGE.
+if (!defined('TODO_PUBLIC_PAGE')) {
+    todoRequireLogin();
+}

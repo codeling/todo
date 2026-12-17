@@ -2,11 +2,15 @@
 // Upgrades the database: applies the scripts sql/migrations/NNN-*.sql and NNN-*.php which are
 // newer than the version in the table `settings` (key db.version), in order. Command line only.
 //
-//   php scripts/migrate.php [--status] [--yes] [--database=NAME]
+//   php scripts/migrate.php [--status] [--yes] [--database=NAME] [--legacy-owner=USER]
 //
-// --status       only show the version and the pending migrations
-// --yes          do not ask for confirmation
+// --status       only show the version and the pending migrations (and what they would do, where a
+//                migration can say that, like 018)
+// --yes          do not ask for confirmation (nor anything else a migration would ask)
 // --database     use this database instead of the one of config.php (used by the tests)
+// --legacy-owner the user who gets the existing lists, entries and tags when the database becomes one with
+//                user accounts (018): an e-mail address, or ISSUER|SUBJECT (as in the ID token of the OpenID
+//                Connect provider); also the environment variable TODO_MIGRATE_LEGACY_OWNER
 //
 // The connection settings are the ones of config.php (or the file in the environment variable
 // TODO_CONFIG). The application's database user usually may not change the schema: set
@@ -15,10 +19,14 @@
 // roll back schema changes, the statements before the failing one stay applied.
 //
 // A .sql file is run with multi_query. A .php file is for changes which SQL cannot express: it
-// returns a function which gets the mysqli connection (and nothing else, so it does not depend on
-// the variables of this script):
+// returns a function which gets the mysqli connection and the options of the run (and nothing else,
+// so it does not depend on the variables of this script):
 //
-//   <?php return function ($db) { ... };
+//   <?php return function ($db, $options) { ... };
+//
+// or an array with that function as 'apply' and a function 'describe' ($db, $options) which returns
+// what the migration would do, as text for --status. $options: 'legacy_owner' (string or null) and
+// 'ask' (a function which asks the user a question and returns the answer, null with --yes).
 //
 // It should change the data in one transaction, so that it is applied completely or not at all.
 // Both kinds set db.version themselves, the check below is the same.
@@ -72,14 +80,24 @@ function currentVersion($db) {
     return (int)$row[0];
 }
 
+// the functions of a .php migration: array('apply' => function, 'describe' => function or null)
+function loadPhpMigration($path) {
+    $migration = require $path;
+    if ($migration instanceof Closure) {
+        return array('apply' => $migration, 'describe' => null);
+    }
+    if (!is_array($migration) || !isset($migration['apply']) || !($migration['apply'] instanceof Closure)) {
+        throw new RuntimeException(basename($path)." must return a function, or an array with the function 'apply'");
+    }
+    return array('apply' => $migration['apply'],
+        'describe' => isset($migration['describe']) && $migration['describe'] instanceof Closure ? $migration['describe'] : null);
+}
+
 // runs the migration; throws (mysqli_sql_exception for an error of the database) at the first error
-function runMigration($db, $path) {
+function runMigration($db, $path, $migrationOptions) {
     if (substr($path, -4) === ".php") {
-        $migrate = require $path;
-        if (!($migrate instanceof Closure)) {
-            throw new RuntimeException(basename($path)." must return a function");
-        }
-        $migrate($db);
+        $migration = loadPhpMigration($path);
+        $migration['apply']($db, $migrationOptions);
         return;
     }
     // all statements of the file:
@@ -92,11 +110,21 @@ function runMigration($db, $path) {
     } while ($db->more_results() && $db->next_result());
 }
 
-$options = getopt('', array('status', 'yes', 'database:', 'help'));
+$options = getopt('', array('status', 'yes', 'database:', 'legacy-owner:', 'help'));
 if (isset($options['help'])) {
-    echo "usage: php scripts/migrate.php [--status] [--yes] [--database=NAME]\n";
+    echo "usage: php scripts/migrate.php [--status] [--yes] [--database=NAME] [--legacy-owner=USER]\n";
     exit(0);
 }
+// what the .php migrations get (see above)
+$legacyOwner = isset($options['legacy-owner']) ? $options['legacy-owner'] : getenv('TODO_MIGRATE_LEGACY_OWNER');
+$migrationOptions = array(
+    'legacy_owner' => is_string($legacyOwner) && trim($legacyOwner) !== '' ? trim($legacyOwner) : null,
+    'ask' => isset($options['yes']) ? null : function ($question) {
+        echo $question;
+        $answer = fgets(STDIN);
+        return $answer === false ? '' : trim($answer);
+    },
+);
 $config = todoConfigPath();
 if (!is_readable($config)) {
     fail("cannot read the configuration ".$config);
@@ -133,6 +161,12 @@ if (count($pending) == 0) {
 }
 foreach ($pending as $path) {
     echo "pending: ".basename($path)."\n";
+    if (isset($options['status']) && substr($path, -4) === ".php") {
+        $migration = loadPhpMigration($path);
+        if ($migration['describe'] !== null) {
+            echo preg_replace('/^/m', '    ', rtrim($migration['describe']($db, $migrationOptions)))."\n";
+        }
+    }
 }
 if (isset($options['status'])) {
     exit(0);
@@ -147,7 +181,7 @@ if (!isset($options['yes'])) {
 foreach ($pending as $number => $path) {
     echo "applying ".basename($path)." ... ";
     try {
-        runMigration($db, $path);
+        runMigration($db, $path, $migrationOptions);
     } catch (Exception $e) {
         echo "FAILED\n";
         $rest = substr($path, -4) === ".php" ?

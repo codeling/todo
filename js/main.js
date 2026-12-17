@@ -9,7 +9,7 @@ import { notify } from './toast.js';
 import { formatDate, parseDay, dateDiffInDays, addDays } from './dates.js';
 import { logItems } from './log.js';
 import { ItemSort } from './items.js';
-import { setupAjax } from './api.js';
+import { setupAjax, postAction, reportFailure } from './api.js';
 import { enter, emptyTrash, storeItem, doToday, reactivate, setTrashed } from './actions.js';
 import { toggleTagFilter, toggleTagBarExpanded, updateTagBarOverflow, updateEnterDueLabel, toggleTodayOnly, setEnterFixed, enterFixedPressed } from './render.js';
 import { reload, refresh, reloadTagList } from './load.js';
@@ -47,6 +47,15 @@ onEntryAction('#modify_dotoday', doToday);
 onEntryAction('#modify_reactivate', reactivate);
 onEntryAction('#modify_trash', function(id) { setTrashed(id, true); });
 onEntryAction('#modify_restore', function(id) { setTrashed(id, false); });
+
+// the logout: the server ends the session and says where to go (the logout at the provider)
+$('#logout').on('click', function() {
+    postAction('logout.php').then(function(answer) {
+        window.location.assign(answer.redirect);
+    }, function(failure) {
+        reportFailure('ERROR_WHILE_LOADING', failure);
+    });
+});
 
 $('#modify_save').on('click', function() {
     // store...

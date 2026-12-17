@@ -20,11 +20,24 @@ function parseJson(text) {
     }
 }
 
+// The login expired (an endpoint answered 401 with the address of the login page): the browser goes to the
+// login, which comes back to this page. What was not saved yet is lost, the message says why.
+function loginAgain(loginUrl) {
+    notify($T('LOGIN_REQUIRED'));
+    var here = window.location.pathname + window.location.search;
+    window.setTimeout(function() {
+        window.location.assign(loginUrl + '?return=' + encodeURIComponent(here));
+    }, 1500);
+}
+
 // What a failed request is: { message: text } if the server answered with an error status and
 // {"error": text} (all endpoints do that), else { transport: true }
 // (no answer, aborted, or an answer which is not from an endpoint, e.g. the 403 of the web server).
 function failureOf(jqXHR) {
     var json = parseJson(jqXHR.responseText);
+    if (jqXHR.status === 401 && json !== null && typeof json.login === 'string') {
+        loginAgain(json.login);
+    }
     if (jqXHR.status >= 400 && json !== null && typeof json.error === 'string') {
         return { message: json.error };
     }

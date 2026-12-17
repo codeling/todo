@@ -5,21 +5,21 @@
 // They need a running server and database, see tests/README.md
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sql, sqlRows, resetDb, session, post, get, BASE, assertOk, createdId } = require('./lib');
+const { sql, sqlRows, resetDb, session, post, get, BASE, assertOk, createdId, authFetch } = require('./lib');
 
 const TODOS = 10000;
 const TAGS = 5000;
 // pairs of readings to measure the overhead of reading the counters (see assertRowsRead)
 const OVERHEAD_SAMPLES = 3;
 
-// 10,000 entries: the default user (0) has 2,000 of them in 4 lists, another user 8,000 in 20 lists;
+// 10,000 entries: the user of the tests (alice, 1) has 2,000 of them in 4 lists, another user (bob, 2) 8,000 in 20 lists;
 // 75 % are completed, 2 % are in the trash, 1 / 37 of the completed ones recur (every 5 years,
 // completed today, so that none of them is due)
 function seed() {
     resetDb();
     sql(`
-        INSERT INTO list (id, name, user_id) VALUES (10, 'a', 0), (11, 'b', 0);
-        INSERT INTO list (id, name, user_id) SELECT 20 + n, CONCAT('other', n), 1
+        INSERT INTO list (id, name, user_id) VALUES (10, 'a', 1), (11, 'b', 1);
+        INSERT INTO list (id, name, user_id) SELECT 20 + n, CONCAT('other', n), 2
             FROM (SELECT a.d + 10 * b.d AS n FROM
                 (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a,
                 (SELECT 0 d UNION SELECT 1) b) x;
@@ -38,7 +38,7 @@ function seed() {
                 IF(n % 37 = 0 AND n % 4 <> 0, 4, 0), IF(n % 37 = 0 AND n % 4 <> 0, 5, 1),
                 IF(n < 2000, ELT(n % 4 + 1, 0, 1, 10, 11), 20 + n % 20)
             FROM numbers WHERE n < ${TODOS};
-        INSERT INTO tags (name) SELECT CONCAT('tag', n) FROM numbers WHERE n < ${TAGS};
+        INSERT INTO tags (user_id, name) SELECT 1, CONCAT('tag', n) FROM numbers WHERE n < ${TAGS};
         INSERT INTO todo_tags (todo_id, tag_id) SELECT n + 1, n % ${TAGS} + 1 FROM numbers WHERE n < ${TODOS};
         ANALYZE TABLE todo, tags, todo_tags, list`);
     assert.equal(sql('SELECT COUNT(*) FROM todo').trim(), String(TODOS));
@@ -144,7 +144,7 @@ test('completing and trashing a single entry reads a few rows', async (t) => {
 
 test('the statistics page counts per period without a scan per day', async (t) => {
     // the yearly charts have to read every entry once (2 charts), the others use the index of the date
-    const res = await assertRowsRead(t, 'statistics', 3 * TODOS + 5000, async () => fetch(BASE + '/statistics.php'));
+    const res = await assertRowsRead(t, 'statistics', 3 * TODOS + 5000, async () => authFetch(BASE + '/statistics.php'));
     assert.equal(res.status, 200);
     assert.match(await res.text(), /<rect class="statbar" data-key="[^"]+" data-count="[1-9]/);
 });

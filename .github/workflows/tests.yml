@@ -100,9 +100,11 @@ jobs:
       - name: Set up database and configuration
         run: |
           mysql -h127.0.0.1 -uroot -proot todo < sql/install.sql
-          printf '<?php\n$db_host = "127.0.0.1"; $db_user = "root"; $db_password = "root"; $db_database = "todo";\n$language = "en-US";\n$require_http_auth = false; $require_https = false;\n' > config.php
-      - name: Start PHP server
+          cp tests/config.test.php config.php
+      # the OpenID Connect provider of the tests (tests/oidc-mock.js), which logs every user in without asking
+      - name: Start PHP server and OpenID Connect provider
         run: |
+          node tests/oidc-mock.js > oidc-mock.log 2>&1 &
           php -S 127.0.0.1:8000 > php-server.log 2>&1 &
           for i in $(seq 1 20); do curl -sf http://127.0.0.1:8000/index.php > /dev/null && break; sleep 1; done
       - run: npm ci --ignore-scripts
@@ -119,7 +121,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y apache2 apache2-utils
+      - run: sudo apt-get update && sudo apt-get install -y apache2
       - run: sudo sh tests/apache-access.sh
 
   # the one check the ruleset of main requires: succeeds only if every job above did
