@@ -51,7 +51,20 @@ Most are vendor or review pages, not usage statistics: they show what is common,
 
 ## Progress
 
-* Plan written (this file). No stage started.
+* Plan written (this file).
+* Stage 1 is implemented as stacked pull requests, each based on the previous one:
+  1. `WebAuth\Oidc` and `WebAuth\Jwt` in php-webauth (codeling/php-webauth#2), and the subtree update here.
+  2. Login, user accounts, migration 018, per-user tags, `created_by` / `completed_by`, the provider of the
+     tests (`tests/oidc-mock.js`), and the login, isolation and guard tests.
+  3. Deployment: Basic auth removed from `.htaccess`, `nginx.conf.sample` and the container (`TODO_OIDC_...`
+     replace `TODO_USER` / `TODO_PASSWORD`), README.
+  4. `scripts/users.php` (user management on the command line).
+* Changes against the plan below, found while implementing:
+  - No separate login cookie: the session cookie itself is `SameSite=Lax` (a `Strict` one is not sent with the
+    redirect back from the provider, nor with the redirect after it). Every modifying request still needs the
+    CSRF token, so Lax adds no risk there.
+  - The group tables are `oidc_groups` and `oidc_group_members` (`groups` is a reserved word in MySQL 8).
+  - The pending login (state, nonce, PKCE verifier) is kept in the session; `oidc-callback.php` uses it once.
 
 ## Stage 1 — OIDC login and user accounts (data still private per user)
 
