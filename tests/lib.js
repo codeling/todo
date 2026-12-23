@@ -30,11 +30,33 @@ async function sqlEventually(query, expected, timeout = 5000) {
     return result;
 }
 
+// Many tests write dates relative to today (UTC_DATE() of the database; the browser shows the dates of the machine's
+// time zone) and check what the page shows a moment later: if midnight passes in between, today is another day
+// (e.g. an entry completed "now" at 23:59:59 is hidden at 00:00, as only those completed today are shown). So a
+// test does not start shortly before midnight, UTC or local: resetDb() waits until it has passed. A test takes a
+// few seconds, far less than the margin.
+const MIDNIGHT_MARGIN_MS = 60 * 1000;
+
+function msUntilMidnight(now = new Date()) {
+    const nextUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+    const nextLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    return Math.min(nextUtc, nextLocal) - now.getTime();
+}
+
+function waitPastMidnight() {
+    const ms = msUntilMidnight();
+    if (ms < MIDNIGHT_MARGIN_MS) {
+        // (resetDb() is synchronous; a second more, in case the clock of the database is a little behind)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms + 1000);
+    }
+}
+
 // The users of the tests: 1 alice and 2 bob (as tests/oidc-mock.js logs them in), 3 carol (who never logged in:
 // no subject, only the e-mail address, like a user created by scripts/users.php)
 const USERS = { alice: 1, bob: 2, carol: 3 };
 
 function resetDb() {
+    waitPastMidnight();
     sql("SET FOREIGN_KEY_CHECKS=0; TRUNCATE recurringCopied; TRUNCATE todo_tags; TRUNCATE tags; " +
         "TRUNCATE todo; TRUNCATE list; TRUNCATE oidc_group_members; TRUNCATE oidc_groups; TRUNCATE users; SET FOREIGN_KEY_CHECKS=1; " +
         "INSERT INTO users (id, iss, sub, email, email_verified, name, created_at) VALUES " +
