@@ -3,7 +3,7 @@
     require("recurrence.php");
     $db = todoDb();
     $id = (int)postParam('id');
-    requireOwnTodo($db, $id);
+    requireTodoRole($db, $id, LIST_ROLE_EDITOR);
     if (!reactivateOne($db, $id)) {
         rejectRequest(409, "REACTIVATION_NOT_POSSIBLE");
     }

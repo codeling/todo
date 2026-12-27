@@ -147,22 +147,73 @@ function todoFirstListId($db, $userId) {
     return (int)$db->insert_id;
 }
 
-// stop with an error message unless the given list belongs to the current user
-function requireOwnList($db, $list_id) {
-    $qResult = dbExec($db, "SELECT 1 FROM list WHERE id=? AND user_id=?",
-        array((int)$list_id, (int)todoUserId()))->get_result();
-    if ($qResult->num_rows < 1) {
-        rejectRequest(403, "ACCESS_DENIED");
-    }
+// The role of a user in a list: the owner (list.user_id) may do everything; the others are members with the role of
+// their share (list_share), directly or through a group of the provider; with several shares the highest one counts.
+const LIST_ROLE_NONE = 0;
+const LIST_ROLE_VIEWER = 1;
+const LIST_ROLE_EDITOR = 2;
+const LIST_ROLE_MANAGER = 3;
+const LIST_ROLE_OWNER = 4;
+// the names in the requests and answers of the endpoints (the owner is no role of a share)
+const LIST_ROLE_NAMES = array(LIST_ROLE_VIEWER => 'viewer', LIST_ROLE_EDITOR => 'editor',
+    LIST_ROLE_MANAGER => 'manager', LIST_ROLE_OWNER => 'owner');
+
+// SQL: the highest role of the shares of the list $listExpr (a column or "?") for the user "?" (directly, and as a
+// member of a group; NULL if there is none). Parameters: the user's ID, twice.
+function listShareRoleSql($listExpr) {
+    return "(SELECT MAX(s.role) FROM list_share s WHERE s.list_id=".$listExpr." AND ".
+        "(s.user_id=? OR s.group_id IN (SELECT m.group_id FROM oidc_group_members m WHERE m.user_id=?)))";
 }
 
-// stop with an error message unless the given todo is in a list of the current user
-function requireOwnTodo($db, $todo_id) {
-    $qResult = dbExec($db, "SELECT 1 FROM todo t JOIN list l ON t.list_id=l.id ".
-        "WHERE t.id=? AND l.user_id=?", array((int)$todo_id, (int)todoUserId()))->get_result();
-    if ($qResult->num_rows < 1) {
+// SQL: the IDs of the lists in which the user has at least the role $minRole (own lists and shared ones), for
+// "list_id IN (...)", with its parameters. (One SELECT, no UNION: MySQL and MariaDB turn it into a semi-join, which
+// reads the entries of these lists by the index of list_id instead of checking every entry against it.)
+function accessibleListIdsSql($userId, $minRole = LIST_ROLE_VIEWER) {
+    $userId = (int)$userId;
+    if ((int)$minRole >= LIST_ROLE_OWNER) {
+        return array("SELECT al.id FROM list al WHERE al.user_id=?", array($userId));
+    }
+    return array("SELECT al.id FROM list al WHERE al.user_id=? OR al.id IN (SELECT s.list_id FROM list_share s ".
+        "WHERE s.role>=? AND (s.user_id=? OR s.group_id IN (SELECT m.group_id FROM oidc_group_members m WHERE m.user_id=?)))",
+        array($userId, (int)$minRole, $userId, $userId));
+}
+
+// the role of the current user in the list (LIST_ROLE_NONE if the list does not exist or is not shared with them)
+function listRole($db, $listId) {
+    $userId = (int)todoUserId();
+    $row = dbExec($db, "SELECT l.user_id, ".listShareRoleSql("l.id")." FROM list l WHERE l.id=?",
+        array($userId, $userId, (int)$listId))->get_result()->fetch_row();
+    if ($row === null) {
+        return LIST_ROLE_NONE;
+    }
+    if ((int)$row[0] === $userId) {
+        return LIST_ROLE_OWNER;
+    }
+    return $row[1] === null ? LIST_ROLE_NONE : (int)$row[1];
+}
+
+// Stops the request unless the current user has at least the role $minRole in the list: 403 "access denied" if the
+// list is not theirs and not shared with them (which does not say whether it exists), 403 "your role does not allow
+// this" if their role is too low. Returns the role.
+function requireListRole($db, $listId, $minRole) {
+    $role = listRole($db, $listId);
+    if ($role === LIST_ROLE_NONE) {
         rejectRequest(403, "ACCESS_DENIED");
     }
+    if ($role < (int)$minRole) {
+        rejectRequest(403, "LIST_ROLE_TOO_LOW");
+    }
+    return $role;
+}
+
+// the same for the list of an entry; returns the ID of that list
+function requireTodoRole($db, $todoId, $minRole) {
+    $row = dbExec($db, "SELECT list_id FROM todo WHERE id=?", array((int)$todoId))->get_result()->fetch_row();
+    if ($row === null) {
+        rejectRequest(403, "ACCESS_DENIED");
+    }
+    requireListRole($db, (int)$row[0], $minRole);
+    return (int)$row[0];
 }
 
 // stop with an error message unless the given tag belongs to the current user (the tags of an entry are those of

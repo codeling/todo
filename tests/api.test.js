@@ -15,7 +15,8 @@ test('modifying endpoints reject requests without login or without valid CSRF to
     const sess = await session();
     const endpoints = ['enter.php', 'update.php', 'complete.php', 'trash.php', 'empty-trash.php',
         'reactivate-one.php', 'reactivate-due.php', 'edit-tag.php', 'delete-tag.php', 'merge-tag.php',
-        'list-create.php', 'list-rename.php', 'list-delete.php', 'list-order.php', 'list-move-entries.php'];
+        'list-create.php', 'list-rename.php', 'list-delete.php', 'list-order.php', 'list-move-entries.php',
+        'list-share.php', 'list-unshare.php', 'list-leave.php'];
     for (const ep of endpoints) {
         // without the session there is no login: 401 with the address of the login (js/api.js goes there)
         const anonymous = await post(ep, { id: 1 });
@@ -203,7 +204,7 @@ test('recurrence supports arbitrary intervals in days, weeks, months and years',
 
 test('lists and todos of other users can neither be read nor changed', async () => {
     const sess = await session();
-    const denied = 'Access denied: this list or entry does not belong to you!';
+    const denied = 'Access denied: this list or entry is not yours and not shared with you!';
     sql("INSERT INTO todo (id, creationDate, description, startDate, list_id) " +
         "VALUES (100, UTC_TIMESTAMP(), 'foreign', UTC_DATE(), 2)");
     const own = createdId(await post('enter.php', { todo: 'own', due: '', start: '', list_id: 0 }, sess));
@@ -270,7 +271,7 @@ test('tag endpoints validate their parameters', async () => {
 
 test('tags of other users can not be changed, and a tag of the same name is another tag', async () => {
     const sess = await session();
-    const denied = 'Access denied: this list or entry does not belong to you!';
+    const denied = 'Access denied: this list or entry is not yours and not shared with you!';
     // the tags of bob (user 2): 50 used by his entry, 51 and 52 by nobody
     sql("INSERT INTO tags (id, user_id, name) VALUES (50, 2, 'foreign'), (51, 2, 'shared'), (52, 2, 'unused'); " +
         "INSERT INTO todo (id, creationDate, description, startDate, list_id) VALUES " +

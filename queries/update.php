@@ -16,14 +16,15 @@
     $recurrenceInterval = (int)postParam('recurrenceInterval');
     $recurrenceAnchor = (int)postParam('recurrenceAnchor');
     $list_id  = (int)postParam('list_id');
-    requireOwnTodo($db, $id);
+    // (moving it needs the right to change entries in both lists)
+    requireTodoRole($db, $id, LIST_ROLE_EDITOR);
     // deleted entries cannot be changed, like they cannot be completed (deleted=0 in the UPDATE, as
     // the entry could be deleted between this check and the update)
     $deleted = dbExec($db, "SELECT 1 FROM todo WHERE id=? AND deleted=1", array($id))->get_result();
     if ($deleted->num_rows > 0) {
         rejectRequest(409, "ENTRY_DELETED_NO_EDIT");
     }
-    requireOwnList($db, $list_id);
+    requireListRole($db, $list_id, LIST_ROLE_EDITOR);
     $inputError = todoInputError($todo, $start, $due, $tags);
     if ($inputError !== null) {
         rejectRequest(422, $inputError);

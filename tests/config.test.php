@@ -12,3 +12,5 @@ $oidc_allow_http = true;
 // (tests/login.test.js: users outside this group are refused, the group "admins" makes administrators)
 $oidc_allowed_groups = "todo-users";
 $oidc_admin_groups = "admins";
+// (tests/sharing.test.js: lists can be shared with these groups)
+$oidc_shareable_groups = "family, team-*";

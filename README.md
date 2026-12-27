@@ -19,6 +19,12 @@ another list ("Move all", and with "then delete this list" two lists become one)
 entries (open, completed and in the trash; the dialog shows how many, and asks first). The last list of a user is
 kept. A single entry moves to another list in its dialog.
 
+Sharing: a list can be shared with other users (by their e-mail address; someone who has not logged in yet is
+invited, and gets the list at the first login with that address, if the provider has verified it) and with groups
+of the provider which `$oidc_shareable_groups` allows. Each member has a role: *viewer* (reads the list), *editor*
+(also enters, edits, completes and trashes entries), *manager* (also renames the list, empties its trash and shares
+it); the owner also deletes it. Members use the tags of the list's owner. Shared lists appear after the own ones.
+
 Tags can be typed in front of the text in the line to enter an entry: `home, errands: buy milk`. The tags are the
 text before the first colon, if a space follows it, so a URL (`https://...`) or a time (`10:30`) is no tag, and
 the text may contain more colons (`work: read https://example.org`). A colon at the start enters a text which
@@ -117,6 +123,10 @@ rest of the file by hand, or restore the backup and start again. What the migrat
   order of the tabs; the existing lists keep their order), and `list.name` may no longer be empty (`NULL`). The new
   include-only file `queries/lists.php` is denied by `.htaccess` and `nginx.conf.sample`; add it to a copy of their
   rules.
+* `020`: lists are shared: the new tables `list_share` (members: users and groups, with their roles) and
+  `list_invite` (e-mail addresses without a user yet); nothing existing changes. The new include-only file
+  `queries/sharing.php` is denied by `.htaccess` and `nginx.conf.sample`; add it to a copy of their rules. Lists can
+  be shared with groups of the provider only after setting `$oidc_shareable_groups`.
 
 `sql/install.sql` creates a new database with the layout of the latest version (and `db.version`);
 `sql/uninstall.sql` removes it. The scripts of the first versions are in `sql/legacy/`; they cannot be
@@ -157,6 +167,9 @@ and set `$oidc_issuer`, `$oidc_client_id` and `$oidc_client_secret` (or `$oidc_c
 Users are identified by issuer and subject (`sub`), never by e-mail address or name, which can change; the first
 login creates the user and a first list. Who may log in: everyone the provider logs in, or only the members of
 `$oidc_allowed_groups`; members of `$oidc_admin_groups` are administrators (for the user management later on).
+Lists can be shared with the groups named in `$oidc_shareable_groups` (`"family, team-*"`: a trailing `*` stands for
+all groups starting with the rest), none by default: the members of a shared list see the names of its groups.
+Group memberships are those of the user's last login.
 A login lasts `$session_max_age` (7 days); afterwards the browser is sent through the provider again, which
 usually logs the user in without asking. A user who is disabled in the database (`users.disabled`) loses the
 login at the next request.
@@ -271,6 +284,7 @@ docker run -d --name todo -p 127.0.0.1:8080:8080 \
 | `TODO_OIDC_CLIENT_SECRET` or `TODO_OIDC_CLIENT_SECRET_FILE` | the secret of the client (the file is read when needed) | empty |
 | `TODO_OIDC_SCOPES`, `TODO_OIDC_GROUPS_CLAIM` | scopes (separated by spaces), the claim with the groups | `openid profile email`, `groups` |
 | `TODO_OIDC_ALLOWED_GROUPS`, `TODO_OIDC_ADMIN_GROUPS` | who may log in, who is an administrator (groups separated by commas) | everyone, nobody |
+| `TODO_OIDC_SHAREABLE_GROUPS` | the groups lists may be shared with (`team-*` for a prefix) | none |
 | `TODO_OIDC_REDIRECT_URI`, `TODO_OIDC_POST_LOGOUT_REDIRECT_URI` | the addresses registered at the provider, if they differ from the derived ones | derived from the request |
 | `TODO_SESSION_MAX_AGE` | seconds a login is valid | `604800` (7 days) |
 | `TODO_MIGRATE_LEGACY_OWNER` | for `scripts/migrate.php`: the owner of the old data (migration 018) | none |

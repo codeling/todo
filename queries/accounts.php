@@ -85,6 +85,9 @@ function todoLoginUser($db, $claims) {
             dbExec($db, "UPDATE users SET email=?, email_verified=?, name=?, is_admin=COALESCE(?, is_admin), ".
                 "last_login_at=UTC_TIMESTAMP() WHERE id=?", array($email, $emailVerified ? 1 : 0, $name, $isAdmin, $userId));
             todoSyncGroups($db, $userId, $groups);
+            if ($email !== null && $emailVerified) {
+                todoAcceptInvites($db, $userId, $email);
+            }
             // every user has a list to start with
             todoFirstListId($db, $userId);
             return array('user_id' => $userId);
@@ -98,6 +101,25 @@ function todoLoginUser($db, $claims) {
             throw $e;
         }
         return $login();
+    }
+}
+
+// The lists which were shared with the e-mail address before a user had it (list_invite, see list-share.php) are
+// shared with the user who logs in with it, verified by the provider: an invitation becomes a share (with the higher
+// role, if the user has one already; not for the owner of the list). Part of the transaction of the login.
+function todoAcceptInvites($db, $userId, $email) {
+    $invites = dbExec($db, "SELECT i.list_id, i.role, i.created_by, i.created_at, l.user_id FROM list_invite i ".
+        "JOIN list l ON l.id=i.list_id WHERE i.email=? FOR UPDATE", array($email))->get_result()->fetch_all(MYSQLI_ASSOC);
+    foreach ($invites as $invite) {
+        if ((int)$invite['user_id'] === (int)$userId) {
+            continue;
+        }
+        dbExec($db, "INSERT INTO list_share (list_id, user_id, role, created_by, created_at) VALUES (?, ?, ?, ?, ?) ".
+            "ON DUPLICATE KEY UPDATE role=GREATEST(role, ?)", array($invite['list_id'], $userId, $invite['role'],
+            $invite['created_by'], $invite['created_at'], $invite['role']));
+    }
+    if (count($invites) > 0) {
+        dbExec($db, "DELETE FROM list_invite WHERE email=?", array($email));
     }
 }
 

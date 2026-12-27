@@ -46,7 +46,7 @@ test('a user added with an e-mail address is bound at the first login with it', 
     assertUsersOk('transfer-lists', '2', 'dave@example.org');
     const sess = await session('dave');
     assert.deepEqual(sqlRows("SELECT id, iss, sub FROM users WHERE sub='sub-dave'"), [['4', OIDC, 'sub-dave']]);
-    assert.deepEqual((await get('query-lists.php', sess)).json, [{ id: 2, name: 'Other' }]);
+    assert.deepEqual((await get('query-lists.php', sess)).json, [{ id: 2, name: 'Other', role: 'owner', owner: null, shared: false }]);
     // (the login sets the flag from the groups: dave is not in "admins")
     assert.deepEqual(sqlRows('SELECT is_admin FROM users WHERE id=4'), [['0']]);
 });

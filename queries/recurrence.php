@@ -14,16 +14,18 @@ function recurrenceNextSql($baseExpr)
     return $sql."END)";
 }
 
-// Copies the completed recurring entries of the user which are due as new, not completed entries
-// (the lists of the user only). Would theoretically be enough to do once per day or so; called by
+// Copies the completed recurring entries which are due as new, not completed entries: those of the lists in which
+// the user may change entries (own lists, and lists shared with them as editor or manager; recurringCopied makes
+// sure that an entry is copied once when several members load the list at the same time). Would theoretically be enough to do once per day or so; called by
 // reactivate-due.php (a POST request, as it modifies data).
 function reactivateDue($db, $userId)
 {
     $creationDate = dbQuery($db, "SELECT UTC_TIMESTAMP()")->fetch_array()[0];
+    $lists = accessibleListIdsSql($userId, LIST_ROLE_EDITOR);
     // due: the next occurrence is less than the duration of the entry (at least 4 days) away
     $sql = "SELECT t.id FROM todo t WHERE completed=1 AND ".
             "recurrenceMode != 0 AND ".
-            "t.list_id IN (SELECT id FROM list WHERE user_id=?) AND ((".
+            "t.list_id IN (".$lists[0].") AND ((".
             "recurrenceAnchor = 0 AND ".
             "DATEDIFF(".recurrenceNextSql("completionDate").", UTC_DATE()) ".
                 "< GREATEST(DATEDIFF(dueDate, startDate), 4) ".
@@ -32,7 +34,7 @@ function reactivateDue($db, $userId)
             "DATEDIFF(".recurrenceNextSql("dueDate").", UTC_DATE()) ".
                 "< GREATEST(DATEDIFF(dueDate, startDate), 4) ".
             ")) AND NOT EXISTS (SELECT 1 FROM recurringCopied r WHERE r.todo_id=t.id)";
-    $qResult = dbExec($db, $sql, array((int)$userId))->get_result();
+    $qResult = dbExec($db, $sql, $lists[1])->get_result();
     while ($toReactivate = $qResult->fetch_object())
     {
         copyRecurringEntry($db, $toReactivate->id, $creationDate);

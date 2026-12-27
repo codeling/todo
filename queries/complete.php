@@ -2,7 +2,7 @@
     require(__DIR__."/endpoint.php");
     $db = todoDb();
     $id = (int)postParam('id');
-    requireOwnTodo($db, $id);
+    requireTodoRole($db, $id, LIST_ROLE_EDITOR);
     $completed = ((int)postParam('completed') == 1) ? 1 : 0;
     $version   = (int)postParam('version');
     // deleted entries are neither completed nor reopened (deleted=0 in the UPDATE, as the

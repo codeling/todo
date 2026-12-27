@@ -73,7 +73,7 @@ function statisticsChart($db, $today, $unit, $dateColumn)
         throw new InvalidArgumentException("invalid statistic: $unit, $dateColumn");
     }
     $periods = ($unit === 'year') ? null : statisticsPeriods($unit, $today);
-    // one query per chart: the entries of the lists of the current user per bucket
+    // one query per chart: the entries of the lists of the current user (own and shared ones) per bucket
     // a range of the index of the date column (todo_completionDate, todo_creationDate): no function
     // around the column, and the index is forced, as MySQL otherwise reads all entries of the lists
     // through list_id when its statistics of the table are old (e.g. after many entries were added)
@@ -84,8 +84,10 @@ function statisticsChart($db, $today, $unit, $dateColumn)
         $sql .= "t.".$dateColumn." >= ? AND ";
         $params[] = $periods['from'];
     }
-    $sql .= "t.deleted = 0 AND t.list_id IN (SELECT id FROM list WHERE user_id = ?) GROUP BY bucket";
-    $params[] = (int)todoUserId();
+    // (the lists the user can see: own ones and those shared with them)
+    $lists = accessibleListIdsSql(todoUserId());
+    $sql .= "t.deleted = 0 AND t.list_id IN (".$lists[0].") GROUP BY bucket";
+    $params = array_merge($params, $lists[1]);
 
     $counts = array();
     $unfinished = 0;

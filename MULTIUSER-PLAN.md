@@ -73,6 +73,38 @@ Most are vendor or review pages, not usage statistics: they show what is common,
     request, optionally deleting the emptied list in the same transaction (merging two lists). The entries keep
     their tags (same owner) and get a new version, so a page which still shows them in the old list cannot move
     them back. In stage 3, moving into a list of another owner will re-map the tags by name, like `update.php`.
+* Stage 3 (sharing lists), as stacked pull requests:
+  1. Backend: migration 020 (`list_share`, `list_invite`), the roles in `queries/db.php` (`listRole()`,
+     `requireListRole()`, `requireTodoRole()`, `accessibleListIdsSql()`; `requireOwnList()` / `requireOwnTodo()`
+     are gone), every endpoint checked against its role, `query-lists.php` with role, owner and `shared`, and the
+     endpoints `list-share.php`, `list-unshare.php`, `list-leave.php`, `query-list-shares.php` (client calls in
+     `js/sharing.js`). Details:
+     - Roles: viewer (reads), editor (also enters, edits, completes, trashes, reactivates entries, and moves
+       them in and out), manager (also renames the list, empties its trash, moves all its entries away, shares it
+       and ends shares), owner (also deletes the list, or merges it into another). The highest of a user's own
+       share and the shares of their groups counts. Tags stay the owner's: members' new tags are created in the
+       owner's namespace, and only the owner renames, merges or deletes them. Entries moved into a list of
+       another owner (`update.php`, `list-move-entries.php`) get that owner's tags of the same names.
+     - One table for shares of users and groups (`user_id` or `group_id`, unique per list), rather than a
+       `principal_type` column: the foreign keys delete a share with its user, group or list. Exactly one of the
+       two is set, which the application ensures (MySQL allows no CHECK on columns with foreign key actions).
+     - Sharing with an e-mail address finds a user only if the provider verified it (or an administrator added
+       the user with it, `scripts/users.php add`); otherwise it becomes an invitation, which the next login with
+       that address, verified, turns into a share (`todoAcceptInvites()`, in the transaction of the login).
+       Several users with the address: refused (409) instead of guessing.
+     - Groups: only those matching `$oidc_shareable_groups` (`TODO_OIDC_SHAREABLE_GROUPS`; a trailing `*` is a
+       prefix), none by default. Group membership is the one of the user's last login, as for
+       `$oidc_allowed_groups`.
+     - At most 200 shares and invitations per list. A member leaves a list (`list-leave.php`) only from a share
+       of their own; one through a group is ended by a manager. Members' lists come after the own ones in the tabs
+       (by owner and name); `list-order.php` orders the own ones.
+     - Statistics and the reactivation of due recurring entries include shared lists (reactivation those where
+       the user is an editor; `recurringCopied` makes concurrent members copy once). The list ids come from one
+       SELECT (no UNION), which keeps the semi-join and the index of `todo.list_id`
+       (`tests/performance.test.js` checks it with shared lists).
+  2. The sharing UI (planned): the share dialog, leaving a list, the owner on the tabs of shared lists, and a
+     read-only view for viewers.
+  3. Freshness (planned): `list.revision` and polling.
 * Changes against the plan below, found while implementing:
   - No separate login cookie: the session cookie itself is `SameSite=Lax` (a `Strict` one is not sent with the
     redirect back from the provider, nor with the redirect after it). Every modifying request still needs the

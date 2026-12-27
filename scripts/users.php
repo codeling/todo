@@ -190,6 +190,10 @@ function transferLists($db, $from, $to) {
         $last = rows($db, "SELECT COALESCE(MAX(position), -1) AS p FROM list WHERE user_id=?", array($to['id']))[0]['p'];
         $lists = query($db, "UPDATE list SET user_id=?, position=position+?+1 WHERE user_id=?",
             array($to['id'], (int)$last, $from['id']))->affected_rows;
+        // (TO owns them now: a share with TO, or an invitation of TO's address, would be a second way into them)
+        query($db, "DELETE s FROM list_share s JOIN list l ON l.id=s.list_id WHERE l.user_id=? AND s.user_id=?", array($to['id'], $to['id']));
+        query($db, "DELETE i FROM list_invite i JOIN list l ON l.id=i.list_id JOIN users u ON u.id=l.user_id ".
+            "WHERE l.user_id=? AND i.email=u.email", array($to['id']));
         // the tags go with the entries: a tag of FROM whose name TO has as well is merged into the tag of TO (like
         // merge-tag.php: an entry which has both keeps one)
         $pairs = rows($db, "SELECT f.id AS from_id, t.id AS to_id FROM tags f JOIN tags t ON t.user_id=? AND t.name=f.name ".

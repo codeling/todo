@@ -61,3 +61,27 @@ function updateTags($db, $todo_id, $tagNames)
         dbExec($db, "INSERT IGNORE INTO todo_tags (todo_id, tag_id) VALUES (?, ?)", array($todo_id, $tag_id));
     }
 }
+
+// The entries of the list with tags of another user (they were moved there from a list of another owner, see
+// list-move-entries.php): they get the tags of the owner of the list with the same names, which are created if
+// the owner has none of that name. The caller runs this in a transaction, after moving the entries.
+function remapListTags($db, $listId)
+{
+    $listId = (int)$listId;
+    $owner = dbExec($db, "SELECT user_id FROM list WHERE id=?", array($listId))->get_result()->fetch_row();
+    if ($owner === null) {
+        throw new RuntimeException("remapListTags: list ".$listId." not found");
+    }
+    $owner = (int)$owner[0];
+    $foreign = "FROM todo t JOIN todo_tags r ON r.todo_id=t.id JOIN tags g ON g.id=r.tag_id WHERE t.list_id=? AND g.user_id<>?";
+    $names = dbExec($db, "SELECT DISTINCT g.name ".$foreign, array($listId, $owner))->get_result()->fetch_all(MYSQLI_NUM);
+    foreach ($names as $name) {
+        dbExec($db, "INSERT INTO tags (user_id, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",
+            array($owner, $name[0]));
+        // (names are compared like the unique key does, ignoring case: a tag "Work" of the other user and "work" of
+        // the owner are one tag)
+        dbExec($db, "INSERT IGNORE INTO todo_tags (todo_id, tag_id) SELECT r.todo_id, ? ".$foreign." AND g.name=?",
+            array((int)$db->insert_id, $listId, $owner, $name[0]));
+    }
+    dbExec($db, "DELETE r ".$foreign, array($listId, $owner));
+}

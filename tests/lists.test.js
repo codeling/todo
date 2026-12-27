@@ -6,7 +6,7 @@ const { BASE, sql, sqlRows, resetDb, session, post, get, authFetch, assertOk, as
 // The lists of a user: creating, renaming, ordering and deleting them (queries/list-*.php, js/lists.js).
 // Lists 0 and 1 belong to alice, list 2 to bob (tests/lib.js). Needs the server and the database, see tests/README.md.
 
-const denied = 'Access denied: this list or entry does not belong to you!';
+const denied = 'Access denied: this list or entry is not yours and not shared with you!';
 const invalidName = 'Invalid list name (it may not be empty or longer than 255 characters)!';
 const invalidParameters = 'Invalid parameters!';
 

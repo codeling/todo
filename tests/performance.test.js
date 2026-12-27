@@ -148,3 +148,19 @@ test('the statistics page counts per period without a scan per day', async (t) =
     assert.equal(res.status, 200);
     assert.match(await res.text(), /<rect class="statbar" data-key="[^"]+" data-count="[1-9]/);
 });
+
+test('with lists shared with the user, the shared entries are read by the index of their lists', async (t) => {
+    // two of bob's lists (400 entries each): one shared with alice, one with a group of hers
+    const sess = await session();
+    sql(`INSERT INTO list_share (list_id, user_id, group_id, role, created_at) VALUES (20, 1, NULL, 2, UTC_TIMESTAMP()),
+        (21, NULL, (SELECT id FROM oidc_groups WHERE name='todo-users'), 1, UTC_TIMESTAMP()); ANALYZE TABLE list_share`);
+    try {
+        assertOk(await assertRowsRead(t, 'reactivate-due (shared)', 5500, () => post('reactivate-due.php', {}, sess)));
+        const res = await assertRowsRead(t, 'statistics (shared)', 3 * TODOS + 7000, async () => authFetch(BASE + '/statistics.php'));
+        assert.equal(res.status, 200);
+        const lists = await assertRowsRead(t, 'query-lists (shared)', 500, () => get('query-lists.php'));
+        assert.deepEqual(JSON.parse(lists.text).map((l) => [l.id, l.role]).filter(([id]) => id >= 20), [[20, 'editor'], [21, 'viewer']]);
+    } finally {
+        sql('DELETE FROM list_share');
+    }
+});
