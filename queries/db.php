@@ -165,17 +165,28 @@ function listShareRoleSql($listExpr) {
         "(s.user_id=? OR s.group_id IN (SELECT m.group_id FROM oidc_group_members m WHERE m.user_id=?)))";
 }
 
-// SQL: the IDs of the lists in which the user has at least the role $minRole (own lists and shared ones), for
-// "list_id IN (...)", with its parameters. (One SELECT, no UNION: MySQL and MariaDB turn it into a semi-join, which
-// reads the entries of these lists by the index of list_id instead of checking every entry against it.)
-function accessibleListIdsSql($userId, $minRole = LIST_ROLE_VIEWER) {
+// The lists in which the user has at least the role $minRole (own lists and shared ones), for "list_id IN (...)":
+// the SQL of the list of their IDs and its parameters ("NULL" if there are none, which matches nothing). The IDs
+// are read first, in a query of their own, and the queries of the entries get them as values: with a subquery
+// instead, MySQL 8 reads all entries of the table (it does not make a semi-join of it once shares are part of it),
+// MariaDB does not; with values, both read the entries of these lists by the index of list_id.
+function accessibleListIdsSql($db, $userId, $minRole = LIST_ROLE_VIEWER) {
     $userId = (int)$userId;
-    if ((int)$minRole >= LIST_ROLE_OWNER) {
-        return array("SELECT al.id FROM list al WHERE al.user_id=?", array($userId));
+    $sql = "SELECT id FROM list WHERE user_id=?";
+    $params = array($userId);
+    if ((int)$minRole < LIST_ROLE_OWNER) {
+        $sql .= " UNION SELECT s.list_id FROM list_share s WHERE s.role>=? AND ".
+            "(s.user_id=? OR s.group_id IN (SELECT m.group_id FROM oidc_group_members m WHERE m.user_id=?))";
+        array_push($params, (int)$minRole, $userId, $userId);
     }
-    return array("SELECT al.id FROM list al WHERE al.user_id=? OR al.id IN (SELECT s.list_id FROM list_share s ".
-        "WHERE s.role>=? AND (s.user_id=? OR s.group_id IN (SELECT m.group_id FROM oidc_group_members m WHERE m.user_id=?)))",
-        array($userId, (int)$minRole, $userId, $userId));
+    $ids = array();
+    foreach (dbExec($db, $sql, $params)->get_result()->fetch_all(MYSQLI_NUM) as $row) {
+        $ids[] = (int)$row[0];
+    }
+    if (count($ids) === 0) {
+        return array("NULL", array());
+    }
+    return array(implode(',', array_fill(0, count($ids), '?')), $ids);
 }
 
 // the role of the current user in the list (LIST_ROLE_NONE if the list does not exist or is not shared with them)

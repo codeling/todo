@@ -76,16 +76,18 @@ function statisticsChart($db, $today, $unit, $dateColumn)
     // one query per chart: the entries of the lists of the current user (own and shared ones) per bucket
     // a range of the index of the date column (todo_completionDate, todo_creationDate): no function
     // around the column, and the index is forced, as MySQL otherwise reads all entries of the lists
-    // through list_id when its statistics of the table are old (e.g. after many entries were added)
+    // through list_id when its statistics of the table are old (e.g. after many entries were added); the yearly
+    // charts count all entries of the lists, through the index of list_id (forced as well: with the IDs of the lists
+    // as values, MariaDB otherwise reads the whole table once the lists hold a fifth of it)
     $sql = "SELECT ".str_replace('{col}', "t.".$dateColumn, STATISTICS_BUCKET_SQL[$unit])." AS bucket, COUNT(*) ".
-        "FROM todo t ".(($periods !== null) ? "FORCE INDEX (todo_".$dateColumn.") " : "")."WHERE ";
+        "FROM todo t FORCE INDEX (".(($periods !== null) ? "todo_".$dateColumn : "todo_list_state").") WHERE ";
     $params = array();
     if ($periods !== null) {
         $sql .= "t.".$dateColumn." >= ? AND ";
         $params[] = $periods['from'];
     }
     // (the lists the user can see: own ones and those shared with them)
-    $lists = accessibleListIdsSql(todoUserId());
+    $lists = accessibleListIdsSql($db, todoUserId());
     $sql .= "t.deleted = 0 AND t.list_id IN (".$lists[0].") GROUP BY bucket";
     $params = array_merge($params, $lists[1]);
 

@@ -8,7 +8,7 @@ const TODO_API_REQUEST = true;
 require("db.php");
 $db = todoDb();
 $userId = (int)todoUserId();
-$accessible = accessibleListIdsSql($userId);
+$accessible = accessibleListIdsSql($db, $userId);
 $sql = "SELECT l.id, l.name, l.revision, l.user_id, IF(u.name <> '', u.name, COALESCE(u.email, '')) AS owner_name, ".
     listShareRoleSql("l.id")." AS share_role, ".
     "(EXISTS (SELECT 1 FROM list_share s2 WHERE s2.list_id=l.id) OR EXISTS (SELECT 1 FROM list_invite i WHERE i.list_id=l.id)) AS shared ".

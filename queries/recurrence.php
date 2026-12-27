@@ -21,7 +21,7 @@ function recurrenceNextSql($baseExpr)
 function reactivateDue($db, $userId)
 {
     $creationDate = dbQuery($db, "SELECT UTC_TIMESTAMP()")->fetch_array()[0];
-    $lists = accessibleListIdsSql($userId, LIST_ROLE_EDITOR);
+    $lists = accessibleListIdsSql($db, $userId, LIST_ROLE_EDITOR);
     // due: the next occurrence is less than the duration of the entry (at least 4 days) away
     $sql = "SELECT t.id FROM todo t WHERE completed=1 AND ".
             "recurrenceMode != 0 AND ".
