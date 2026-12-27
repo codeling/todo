@@ -138,6 +138,51 @@ test.describe('endpoints', () => {
         assert.equal(sql('SELECT COUNT(*) FROM todo t LEFT JOIN list l ON t.list_id=l.id WHERE l.id IS NULL').trim(), '0');
     });
 
+    test('all entries of a list are moved to another one, with their tags and a new version; the list stays', async () => {
+        seedList1();
+        const before = sqlRows('SELECT id, version FROM todo WHERE list_id=1 ORDER BY id');
+        assertOk(await post('list-move-entries.php', { id: 1, target_id: 0, delete: 0 }, alice), { moved: 3, deleted: false });
+        assert.deepEqual(sqlRows('SELECT id, list_id, completed, deleted FROM todo ORDER BY id'),
+            [['11', '0', '0', '0'], ['12', '0', '1', '0'], ['13', '0', '0', '1'], ['14', '0', '0', '0']]);
+        assert.deepEqual(sqlRows('SELECT id, version FROM todo WHERE id IN (11, 12, 13) ORDER BY id'),
+            before.map(([id, version]) => [id, String(Number(version) + 1)]));
+        assert.deepEqual(sqlRows('SELECT todo_id, tag_id FROM todo_tags ORDER BY 1'), [['11', '1'], ['12', '1'], ['14', '1']]);
+        assert.deepEqual(sqlRows('SELECT todo_id FROM recurringCopied'), [['12']]);
+        assert.deepEqual(await listsOf(), [['0', 'Main'], ['1', 'Work']]);
+        assert.deepEqual((await get('query-list-info.php?list_id=0', alice)).json, { entries: 4, open: 2 });
+        // an empty list: nothing to move
+        assertOk(await post('list-move-entries.php', { id: 1, target_id: 0 }, alice), { moved: 0, deleted: false });
+        // an entry which a page still shows in the old list cannot be saved there (it has a new version)
+        assertError(await post('update.php', { id: 11, version: before[0][1], todo: 'x', due: '', start: '', effort: 1, notes: '',
+            tags: '', recurrenceMode: 0, recurrenceInterval: 1, recurrenceAnchor: 0, list_id: 1 }, alice), 409, /./);
+        assert.equal(sql('SELECT list_id FROM todo WHERE id=11').trim(), '0');
+    });
+
+    test('moving all entries and then deleting the list makes two lists one', async () => {
+        seedList1();
+        assertOk(await post('list-move-entries.php', { id: 0, target_id: 1, delete: 1 }, alice), { moved: 1, deleted: true });
+        assert.deepEqual(await listsOf(), [['1', 'Work']]);
+        assert.deepEqual(sqlRows('SELECT id, list_id FROM todo ORDER BY id'), [['11', '1'], ['12', '1'], ['13', '1'], ['14', '1']]);
+        assert.deepEqual(sqlRows('SELECT todo_id, tag_id FROM todo_tags ORDER BY 1'), [['11', '1'], ['12', '1'], ['14', '1']]);
+        assert.deepEqual((await get('query-tags.php?list_id=1', alice)).json.map((t) => [t.name, t.tagCount]), [['work', 3]]);
+    });
+
+    test('entries are moved between lists of the user only, and not to their own list', async () => {
+        seedList1();
+        const bobsEntry = createdId(await post('enter.php', { todo: 'of bob', due: '', start: '', tags: '', list_id: 2 }, await session('bob')));
+        assertError(await post('list-move-entries.php', { id: 1, target_id: 2, delete: 1 }, alice), 403, denied, 'to bob');
+        assertError(await post('list-move-entries.php', { id: 2, target_id: 1 }, alice), 403, denied, 'from bob');
+        assertError(await post('list-move-entries.php', { id: 1, target_id: 99 }, alice), 403, denied, 'to an unknown list');
+        assertError(await post('list-move-entries.php', { id: 1, target_id: 1, delete: 1 }, alice), 422,
+            'The entries cannot be moved to their own list!');
+        for (const del of ['yes', '2', 'true']) {
+            assertError(await post('list-move-entries.php', { id: 1, target_id: 0, delete: del }, alice), 422, invalidParameters, del);
+        }
+        assert.deepEqual(sqlRows('SELECT id, list_id FROM todo ORDER BY id'),
+            [['11', '1'], ['12', '1'], ['13', '1'], ['14', '0'], [String(bobsEntry), '2']]);
+        assert.deepEqual(sqlRows('SELECT id FROM list ORDER BY id'), [['0'], ['1'], ['2']]);
+    });
+
     test('the order of the lists: the request names all lists of the user, the page starts with the first one', async () => {
         const third = createdId(await post('list-create.php', { list_name: 'Third' }, alice));
         assertOk(await post('list-order.php', { ids: `${third},1,0` }, alice));
@@ -303,12 +348,47 @@ test.describe('dialog', () => {
         // the last list cannot be deleted, nor moved
         await openEditDialog(accepting);
         assert.equal(await accepting.inputValue('#list_entries'), '1 in total, 1 open');
-        for (const id of ['#list_delete', '#list_move_earlier', '#list_move_later']) {
+        for (const id of ['#list_delete', '#list_move_earlier', '#list_move_later', '#list_move_entries', '#list_move_target', '#list_move_delete']) {
             assert.equal(await accepting.locator(id).isDisabled(), true, id);
         }
         assert.equal(await accepting.locator('#list_delete').getAttribute('title'), 'Your last list cannot be deleted!');
         assert.deepEqual(accepting.errors, []);
         await accepting.context().close();
+    });
+
+    test('"Move all" moves the entries to the chosen list, and with "then delete this list" deletes the list', async () => {
+        sql("INSERT INTO list (id, name, user_id, position) VALUES (5, 'Later', 1, 5)");
+        const page = await openPage(true);
+        await page.click('#lists .listTab:has-text("Work")');
+        await page.waitForFunction(() => todoApp.state.itemList.some((i) => i.todo === 'open'));
+        await openEditDialog(page);
+        // the other lists, in the order of the tabs
+        assert.deepEqual(await page.locator('#list_move_target option').allTextContents(), ['Main', 'Later']);
+        assert.equal(await page.locator('#list_move_delete').isChecked(), false);
+        await page.selectOption('#list_move_target', { label: 'Later' });
+        await page.click('#list_move_entries');
+        assert.deepEqual(page.confirms, ['Move all entries of "Work" (3 in total) to "Later"?']);
+        // the list with the entries is shown, the old one stays (empty)
+        await page.waitForFunction(() => !document.querySelector('#list_dialog').open);
+        await page.waitForFunction(() => todoApp.state.itemList.some((i) => i.todo === 'open'));
+        assert.deepEqual(await tabs(page), [['Main', 'false'], ['Work', 'false'], ['Later', 'true']]);
+        assert.deepEqual(sqlRows('SELECT list_id, COUNT(*) FROM todo GROUP BY list_id ORDER BY 1'), [['0', '1'], ['5', '3']]);
+
+        // back into Main, and Later is deleted
+        await openEditDialog(page);
+        assert.deepEqual(await page.locator('#list_move_target option').allTextContents(), ['Main', 'Work']);
+        await page.selectOption('#list_move_target', { label: 'Main' });
+        await page.check('#list_move_delete');
+        await page.click('#list_move_entries');
+        assert.equal(page.confirms[1], 'Move all entries of "Later" (3 in total) to "Main", and then delete the list "Later"?');
+        await page.waitForFunction(() => document.querySelectorAll('#lists .listTab').length === 2);
+        await page.waitForFunction(() => todoApp.state.itemList.some((i) => i.todo === 'open') &&
+            todoApp.state.itemList.some((i) => i.todo === 'in main'));
+        assert.deepEqual(await tabs(page), [['Main', 'true'], ['Work', 'false']]);
+        assert.deepEqual(sqlRows('SELECT list_id, COUNT(*) FROM todo GROUP BY list_id ORDER BY 1'), [['0', '4']]);
+        assert.equal(sql('SELECT COUNT(*) FROM list WHERE id=5').trim(), '0');
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
     });
 
     test('deleting an empty list asks without the number of entries', async () => {

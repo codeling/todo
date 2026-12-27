@@ -15,7 +15,7 @@ test('modifying endpoints reject requests without login or without valid CSRF to
     const sess = await session();
     const endpoints = ['enter.php', 'update.php', 'complete.php', 'trash.php', 'empty-trash.php',
         'reactivate-one.php', 'reactivate-due.php', 'edit-tag.php', 'delete-tag.php', 'merge-tag.php',
-        'list-create.php', 'list-rename.php', 'list-delete.php', 'list-order.php'];
+        'list-create.php', 'list-rename.php', 'list-delete.php', 'list-order.php', 'list-move-entries.php'];
     for (const ep of endpoints) {
         // without the session there is no login: 401 with the address of the login (js/api.js goes there)
         const anonymous = await post(ep, { id: 1 });

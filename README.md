@@ -14,9 +14,10 @@ section "Overdue" on top of the list, those due today in "Today" (highlighted), 
 in the dialog.
 
 Lists: each list is a tab below the entries. The button after the tabs (or "New list" in the menu) creates one;
-"Edit list" in the menu renames the list which is shown, moves its tab left or right, or deletes it with all its
+"Edit list" in the menu renames the list which is shown, moves its tab left or right, moves all its entries to
+another list ("Move all", and with "then delete this list" two lists become one), or deletes it with all its
 entries (open, completed and in the trash; the dialog shows how many, and asks first). The last list of a user is
-kept. An entry moves to another list in its dialog.
+kept. A single entry moves to another list in its dialog.
 
 Tags can be typed in front of the text in the line to enter an entry: `home, errands: buy milk`. The tags are the
 text before the first colon, if a space follows it, so a URL (`https://...`) or a time (`10:30`) is no tag, and

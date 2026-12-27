@@ -158,6 +158,13 @@ $userName = $user['name'] !== '' ? $user['name'] : (string)$user['email'];
           <?php echo(formLineStartHtml("list_entries", TodoLang::_("LIST_ENTRIES")));?>
             <input type="text" id="list_entries" name="list_entries" readonly="true" />
           <?php echo(formLineEndHtml("list_entries"));?>
+          <?php echo(formLineStartHtml("list_move_target", TodoLang::_("LIST_MOVE_ENTRIES"), "LIST_MOVE_ENTRIES_HELP"));?>
+            <select id="list_move_target" name="list_move_target"></select>
+            <?php echo(dialogButtonHtml("list_move_entries", "", TodoLang::_("LIST_MOVE_ENTRIES_BUTTON"))); ?>
+          <?php echo(formLineEndHtml("list_move_target"));?>
+          <div class="modify_line list_move_delete_line"><div class="modify_field">
+            <label class="checkLabel"><input type="checkbox" id="list_move_delete" name="list_move_delete" /><?php echo(htmlspecialchars(TodoLang::_("LIST_MOVE_AND_DELETE")));?></label>
+          </div></div>
           </div>
         </form>
         <div class="dialog_actions list_edit_only">

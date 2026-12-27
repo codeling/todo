@@ -1,5 +1,6 @@
 // The dialog of a list (index.php, #list_dialog): a new list, or the current one with its name, its place among the
-// tabs (the buttons move it at once, the order is saved right away) and deleting it with its entries.
+// tabs (the buttons move it at once, the order is saved right away), moving all its entries to another list (and
+// then deleting it: two lists become one), and deleting it with its entries.
 import { state } from './state.js';
 import { log } from './log.js';
 import { postAction, reportFailure, reportLoadFailure } from './api.js';
@@ -31,8 +32,27 @@ function indexOfList(id) {
     return -1;
 }
 
+// the lists which the entries can be moved to: all others (the choice is kept when the tabs move)
+function fillMoveTargets() {
+    var id = dialogListId();
+    var selected = $('#list_move_target').val();
+    var select = $('#list_move_target').empty();
+    state.lists.forEach(function(list) {
+        if (list.id != id) {
+            select.append($('<option></option>').val(list.id).text(list.name));
+        }
+    });
+    if (selected !== null && select.find('option').filter(function() { return this.value === selected; }).length > 0) {
+        select.val(selected);
+    }
+}
+
 // the buttons which depend on the place of the list and on the number of lists
 function updateListButtons() {
+    fillMoveTargets();
+    var single = state.lists.length < 2;
+    $('#list_move_target, #list_move_delete').prop('disabled', single);
+    $('#list_move_entries').prop('disabled', single || listInfo === null);
     var index = indexOfList(dialogListId());
     $('#list_move_earlier').prop('disabled', index <= 0);
     $('#list_move_later').prop('disabled', index < 0 || index >= state.lists.length - 1);
@@ -63,6 +83,8 @@ export function openEditListDialog() {
     $('#list_id').val(list.id);
     $('#list_name').val(list.name);
     $('#list_entries').val('…');
+    $('#list_move_target').empty();
+    $('#list_move_delete').prop('checked', false);
     listInfo = null;
     updateListButtons();
     openDialog('#list_dialog');
@@ -125,6 +147,33 @@ export function deleteList() {
         }
     }, function(failure) {
         reportFailure('ERROR_WHILE_DELETING', failure);
+    });
+}
+
+// "Move all": the entries go to the chosen list (on the server in one step), with "then delete this list" the list
+// is deleted afterwards; the list with the entries is shown then
+export function moveAllEntries() {
+    var id = dialogListId();
+    var list = state.lists[indexOfList(id)];
+    var targetId = $('#list_move_target').val();
+    var target = state.lists[indexOfList(targetId)];
+    if (listInfo === null || list === undefined || target === undefined) {
+        return;
+    }
+    var deleteList = $('#list_move_delete').prop('checked');
+    var question = $T(deleteList ? 'CONFIRM_MOVE_ENTRIES_DELETE' : 'CONFIRM_MOVE_ENTRIES');
+    if (!confirm(fillIn(question, { name: list.name, entries: listInfo.entries, target: target.name }))) {
+        return;
+    }
+    postAction('queries/list-move-entries.php', { id: id, target_id: target.id, delete: deleteList ? 1 : 0 }).then(function(answer) {
+        log(fillIn($T('MOVED_ENTRIES_SUCCESSFUL'), answer));
+        if (deleteList) {
+            log($T('DELETED_LIST_SUCCESSFUL'));
+        }
+        closeDialog('#list_dialog');
+        showList(target.id);
+    }, function(failure) {
+        reportFailure('ERROR_WHILE_MODIFYING', failure);
     });
 }
 

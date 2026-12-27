@@ -14,7 +14,7 @@ import { enter, emptyTrash, storeItem, doToday, reactivate, setTrashed } from '.
 import { toggleTagFilter, toggleTagBarExpanded, updateTagBarOverflow, updateEnterDueLabel, toggleTodayOnly, setEnterFixed, enterFixedPressed } from './render.js';
 import { reload, refresh, reloadTagList } from './load.js';
 import { setupDialogs, keepSuggestionsInDialog, showLogDialog, showTagsDialog, toggleRecurrenceAnchor, openTagDialog, tagDialogAction } from './dialogs.js';
-import { openNewListDialog, openEditListDialog, saveList, deleteList, moveList } from './lists.js';
+import { openNewListDialog, openEditListDialog, saveList, deleteList, moveList, moveAllEntries } from './lists.js';
 
 // The one way to reach the state of the page from outside the modules: the UI tests
 // (tests/ui.test.js) read it, and it helps to look at the page in the browser console.
@@ -161,6 +161,7 @@ $('#list_name').on('keydown', function(e) {
     }
 });
 $('#list_delete').on('click', deleteList);
+$('#list_move_entries').on('click', moveAllEntries);
 $('#list_move_earlier').on('click', function() { moveList(-1); });
 $('#list_move_later').on('click', function() { moveList(1); });
 
