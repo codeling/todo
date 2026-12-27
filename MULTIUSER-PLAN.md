@@ -99,9 +99,10 @@ Most are vendor or review pages, not usage statistics: they show what is common,
        of their own; one through a group is ended by a manager. Members' lists come after the own ones in the tabs
        (by owner and name); `list-order.php` orders the own ones.
      - Statistics and the reactivation of due recurring entries include shared lists (reactivation those where
-       the user is an editor; `recurringCopied` makes concurrent members copy once). The list ids come from one
-       SELECT (no UNION), which keeps the semi-join and the index of `todo.list_id`
-       (`tests/performance.test.js` checks it with shared lists).
+       the user is an editor; `recurringCopied` makes concurrent members copy once). The ids of the lists are
+       read first and passed as values: as a subquery, MySQL 8 read the whole table once shares were part of it
+       (MariaDB did not); the yearly charts force the index of `list_id`. `tests/performance.test.js` checks it
+       with shared lists.
   2. The sharing UI (planned): the share dialog, leaving a list, the owner on the tabs of shared lists, and a
      read-only view for viewers.
   3. Freshness (planned): `list.revision` and polling.
