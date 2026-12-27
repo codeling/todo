@@ -89,7 +89,7 @@ h2 {
     align-items: center;
     gap: 4px;
 }
-input[type="text"], input[type="date"], input[type="number"] {
+input[type="text"], input[type="email"], input[type="date"], input[type="number"] {
     font-family:Tahoma,sans-serif;
     font-size: .75rem;
 }
@@ -326,7 +326,7 @@ input[disabled="disabled"] {
     gap: 6px;
     min-width: 0;
 }
-.modify_field > input[type='text'], .modify_field > select, .modify_field > textarea, .modify_field > .tagify {
+.modify_field > input[type='text'], .modify_field > input[type='email'], .modify_field > select, .modify_field > textarea, .modify_field > .tagify {
     flex: 1 1 auto;
     min-width: 0;
     box-sizing: border-box;
@@ -454,6 +454,85 @@ dialog.showHelp .modify_help {
 /* the dialog of a list: for a new one only the name */
 #list_dialog.newList .list_edit_only {
     display: none;
+}
+/* the dialog of an entry for a viewer of its list: the tags are shown only (no typing, no removing) */
+#modify_dialog.readOnly .tagify {
+    pointer-events: none;
+}
+#modify_dialog.readOnly .tagify__tag__removeBtn {
+    display: none;
+}
+/* a manager of a list which is shared with them renames it and moves its entries; its place among the tabs, and
+   deleting it, are for its owner */
+#list_dialog.notOwner .list_owner_only {
+    display: none;
+}
+/* a list which others share with the user: the name of its owner after its own; an own shared list: an icon */
+.listShared {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.listOwner {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: normal;
+}
+.listTab[aria-current="true"] .listOwner {
+    color: inherit;
+    opacity: 0.85;
+}
+/* the dialog of sharing: the owner, the members (users, groups, invitations) with their roles, adding one */
+.share_owner {
+    margin: 0 0 8px;
+}
+.share_members {
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+}
+.share_member,
+.share_none {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    border-top: 1px solid var(--border);
+}
+.share_none {
+    color: var(--muted);
+}
+.share_who {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+.share_name,
+.share_detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.share_detail,
+.share_role,
+.share_roles_help {
+    color: var(--muted);
+    font-size: 0.9em;
+}
+.share_roles_help {
+    margin: 8px 0 0;
+}
+#share_dialog:not(.share_manage) .share_manage_only {
+    display: none;
+}
+/* the role and "Add" share their line (the role is short) */
+.modify_field > #share_role {
+    flex: 0 1 auto;
+    width: auto;
+}
+#share_role + .dialogButton {
+    margin-left: auto;
 }
 /* the checkbox below the target of "Move all": in the column of the fields */
 .list_move_delete_line .modify_field {
@@ -987,7 +1066,7 @@ svg.icon {
 		height: 1.5rem;
 	}
 	/* font size of at least 16px prevents iOS from zooming in on focus (it follows the text size setting above that) */
-	input, input[type="text"], input[type="date"], input[type="number"], select, textarea, .tagify__input {
+	input, input[type="text"], input[type="email"], input[type="date"], input[type="number"], select, textarea, .tagify__input {
 		font-size: max(1rem, 16px);
 	}
 }

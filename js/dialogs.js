@@ -7,6 +7,7 @@ import { log, logItems, updateLog } from './log.js';
 import { postAction, reportFailure } from './api.js';
 import { tagTodoHtml, setFixedDate, fixedDatePressed } from './render.js';
 import { reloadTagList, refresh } from './load.js';
+import { mayInList } from './roles.js';
 
 // The dialogs are <dialog> elements (index.php) which are opened with showModal(): the browser keeps
 // the focus in them, closes them with Escape and draws the page behind them as inactive. The buttons
@@ -178,6 +179,19 @@ function fillModifyForm(id) {
     $('#modify_trash').prop('hidden', item.deleted != 0);
     $('#modify_restore').prop('hidden', item.deleted == 0);
     $('#modify_save').prop('disabled', item.deleted != 0);
+    // a viewer of the list sees the entry, but changes nothing
+    var readOnly = !mayInList('editor', item.list_id);
+    $('#modify_dialog').toggleClass('readOnly', readOnly);
+    $('#modifyform').find('input, select, textarea, button').prop('disabled', readOnly);
+    // (the tags: not typed into, and todo.css takes the clicks; Tagify's setReadonly() is not used, as switching it
+    // off again binds Tagify's events anew, after which the suggestions no longer open)
+    state.modifyTagify.setContentEditable(!readOnly);
+    if (readOnly) {
+        $('#modify_dotoday, #modify_reactivate, #modify_trash, #modify_restore, #modify_save').prop('hidden', true);
+    } else {
+        $('#modify_save').prop('hidden', false);
+    }
+    $('#modify_dialog .dialog_footer [data-dialog-close]').text($T(readOnly ? 'CLOSE' : 'CANCEL'));
 }
 
 

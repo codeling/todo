@@ -1,6 +1,6 @@
 <?php
-// Who shares a list (for its members, also viewers): the owner, the members (users and groups) with their roles, the
-// pending invitations, the role of the current user, and the shareable groups the current user is a member of (to
+// Who shares a list (for its members, also viewers): the current user's id and role, the owner, the members (users and groups) with their roles, the
+// pending invitations, and the shareable groups the current user is a member of (to
 // choose from when sharing; empty if lists cannot be shared with groups).
 // (makes failRequest() answer with JSON, see response.php)
 const TODO_API_REQUEST = true;
@@ -34,6 +34,7 @@ while ($row = $qResult->fetch_row()) {
     }
 }
 sendJson(json_encode(array(
+    'me' => (int)todoUserId(),
     'role' => LIST_ROLE_NAMES[$role],
     'owner' => array('id' => (int)$owner['id'], 'name' => $owner['name'], 'email' => $owner['email']),
     'members' => $members,

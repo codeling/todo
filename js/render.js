@@ -6,11 +6,12 @@
 // an event happens, and not while the modules are loaded.
 import { state } from './state.js';
 import { parseDate, parseDay, formatDate, dateDiffInDays } from './dates.js';
-import { escapeHtml, textToHtml, icon, iconButton } from './html.js';
+import { escapeHtml, textToHtml, icon, iconButton, fillIn } from './html.js';
 import { ItemSort, getTodoWithTag, dueSection } from './items.js';
 import { toggleCompleted, setTrashed } from './actions.js';
 import { modifyItem } from './dialogs.js';
 import { reload, reloadTagList } from './load.js';
+import { listRole, mayInList } from './roles.js';
 
 // shows the tags, the table and the progress bar again after the list changed
 export function refreshView() {
@@ -21,10 +22,24 @@ export function refreshView() {
 }
 
 
-// "Empty trash" is only there if there is something in the trash
+// "Empty trash" is only there if there is something in the trash (and the user may empty it)
 function updateMenu() {
     var hasTrash = state.itemList.some(function(item) { return item.deleted == 1; });
-    $('#emptyTrash').prop('hidden', !hasTrash);
+    $('#emptyTrash').prop('hidden', !hasTrash || !mayInList('manager'));
+}
+
+// What the user may do in the list which is shown (js/roles.js): a viewer only reads it (no line to enter
+// entries, no checkboxes, the dialog of an entry shows it), an editor changes entries, a manager also the list
+// and who shares it, the owner also deletes it and has its tags. Called when the list or the lists change.
+export function applyListRole() {
+    var role = listRole();
+    $('#mainContent').attr('data-list-role', role);
+    $('#inputform').prop('hidden', !mayInList('editor'));
+    $('#editList').prop('hidden', !mayInList('manager'));
+    $('#manageTags').prop('hidden', role !== 'owner');
+    $('#shareList').prop('hidden', !mayInList('manager'));
+    $('#listMembers').prop('hidden', mayInList('manager'));
+    $('#leaveList').prop('hidden', role === 'owner');
 }
 
 
@@ -109,14 +124,29 @@ export function toggleTodayOnly() {
 }
 
 
+// the tooltip of the tab of a list: who shares it, and the role of the user in it
+function listTabTitle(list) {
+    if (list.owner !== null) {
+        return fillIn($T('LIST_SHARED_BY'), { owner: list.owner, role: $T('ROLE_' + list.role.toUpperCase()) });
+    }
+    return list.shared ? $T('LIST_SHARED_BY_YOU') : null;
+}
+
 // the lists: a button for each (a tab), the one which is shown is marked; at the end a button for a new list
-// (main.js connects it, it opens the dialog of lists.js)
+// (main.js connects it, it opens the dialog of lists.js). The lists which others share with the user show the
+// name of their owner, the own lists which are shared the icon of sharing.
 export function renderLists() {
     $('#lists').empty();
     for (var i=0; i<state.lists.length; ++i) {
-        $('<button type="button" class="listTab"></button>').text(state.lists[i].name)
-            .attr('aria-current', state.lists[i].id == state.reloadData.list_id ? 'true' : 'false')
-            .attr('data-list-id', state.lists[i].id).appendTo('#lists');
+        var list = state.lists[i];
+        var tab = $('<button type="button" class="listTab"></button>').text(list.name)
+            .attr('aria-current', list.id == state.reloadData.list_id ? 'true' : 'false')
+            .attr('data-list-id', list.id).attr('title', listTabTitle(list)).appendTo('#lists');
+        if (list.owner !== null) {
+            tab.addClass('listShared').append($('<span class="listOwner"></span>').text(list.owner));
+        } else if (list.shared) {
+            tab.addClass('listShared').prepend(icon('share'));
+        }
     }
     $('<button type="button" class="listAdd" id="newListTab"></button>').html(icon('add'))
         .attr({ title: $T('NEW_LIST'), 'aria-label': $T('NEW_LIST') }).appendTo('#lists');
@@ -128,9 +158,16 @@ export function renderLists() {
         showList(id);
     });
 
+    // (entries can be moved only to lists where the user may change entries)
     $('#modify_list').empty();
     for (var j=0; j<state.lists.length; ++j) {
-        $('#modify_list').append($('<option></option>').val(state.lists[j].id).text(state.lists[j].name));
+        $('#modify_list').append($('<option></option>').val(state.lists[j].id).text(state.lists[j].name)
+            .prop('disabled', !mayInList('editor', state.lists[j].id)));
+    }
+    applyListRole();
+    // (the entries may have come first: their checkboxes and buttons depend on the role)
+    if (state.itemList !== undefined) {
+        refreshView();
     }
 }
 
@@ -143,6 +180,7 @@ export function showList(id) {
     $('#lists .listTab').each(function() {
         $(this).attr('aria-current', $(this).attr('data-list-id') == id ? 'true' : 'false');
     });
+    applyListRole();
     reload();
     reloadTagList();
 }
@@ -321,14 +359,17 @@ function renderItem(it, section, today) {
         ((section != null && dueDate != null && it.dueFixed != 1) ? ' dueSoft' : '')+
         ((section != null && dueDate != null && it.dueFixed == 1) ? ' dueFixed' : '')+
         '" id="todo'+it.id+'">';
-    // deleted todos cannot be completed or reopened
+    // deleted todos cannot be completed or reopened, and a viewer of the list changes nothing
+    var editable = mayInList('editor', it.list_id);
     line += '<span class="completed"><input type="checkbox" id="completed'+it.id+'" '+
-        ((it.completed==1)?'checked="true" ':'')+((it.deleted==1)?'disabled ':'')+
+        ((it.completed==1)?'checked="true" ':'')+((it.deleted==1 || !editable)?'disabled ':'')+
         'aria-label="'+escapeHtml($T('DONE'))+'" /></span>';
     line += '<span class="todoBody"><button type="button" class="todoMain" id="open'+it.id+'" title="'+todoTooltip(it)+'">'+todoTitleHtml(it)+'</button>';
     line += '<span class="todoDue"'+(title == '' ? '' : ' title="'+escapeHtml(title)+'"')+'>'+dueHtml+'</span></span>';
     line += '<span class="todoActions">';
-    if (it.deleted == 0) {
+    if (!editable) {
+        // (nothing: the place stays, so that the rows line up as in other lists)
+    } else if (it.deleted == 0) {
         line += iconButton('trash'+it.id, 'deleteButton', 'delete', $T('DELETE'));
     } else {
         line += iconButton('restore'+it.id, 'undeleteButton', 'restore', $T('RESTORE'));

@@ -4,6 +4,8 @@
     // with them already, the role is changed. An e-mail address which no user has yet (or only one who has not
     // verified it) becomes an invitation: the user who logs in with it, verified by the provider, gets the share
     // (see todoAcceptInvites() in accounts.php). Answers with what it became: "user", "invite" or "group".
+    // With "id" instead of "name": the role of the existing share of that user or group is changed (the dialog
+    // names members by their id: a user may have no e-mail address).
     require(__DIR__."/endpoint.php");
     $db = todoDb();
     require("sharing.php");
@@ -12,6 +14,24 @@
     $name = trim(postParam('name'));
     $role = shareRoleParam('role');
     requireListRole($db, $listId, LIST_ROLE_MANAGER);
+    $memberId = postParam('id');
+    if ($memberId !== '') {
+        if (($type !== 'user' && $type !== 'group') || !ctype_digit($memberId)) {
+            rejectRequest(422, "INVALID_PARAMETERS");
+        }
+        if ($type === 'user' && (int)$memberId === (int)todoUserId()) {
+            rejectRequest(422, "SHARE_WITH_SELF");
+        }
+        $column = $type === 'user' ? 'user_id' : 'group_id';
+        $found = dbExec($db, "SELECT 1 FROM list_share WHERE list_id=? AND ".$column."=?",
+            array($listId, (int)$memberId))->get_result()->num_rows;
+        if ($found !== 1) {
+            rejectRequest(409, "SHARE_NOT_FOUND");
+        }
+        dbExec($db, "UPDATE list_share SET role=? WHERE list_id=? AND ".$column."=?", array($role, $listId, (int)$memberId));
+        sendOk(array('type' => $type));
+        exit;
+    }
     if ($type === 'user') {
         if (charLength($name) > 320 || filter_var($name, FILTER_VALIDATE_EMAIL) === false) {
             rejectRequest(422, "INVALID_EMAIL");

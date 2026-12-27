@@ -4,6 +4,13 @@ export function escapeHtml(str) {
         .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
+// "{entries} entries" with { entries: 3 } => "3 entries" (the placeholders of the language strings)
+export function fillIn(text, values) {
+    return text.replace(/\{(\w+)\}/g, function(match, name) {
+        return Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match;
+    });
+}
+
 // for inserting text (stored as plain text, or typed by the user) into HTML; null is no text
 export function textToHtml(str) {
     if (str == null) {

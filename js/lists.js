@@ -7,13 +7,9 @@ import { postAction, reportFailure, reportLoadFailure } from './api.js';
 import { openDialog, closeDialog } from './dialogs.js';
 import { renderLists, showList } from './render.js';
 import { loadLists } from './load.js';
+import { fillIn } from './html.js';
+import { mayInList, ownLists } from './roles.js';
 
-// "{entries} entries" with { entries: 3 } => "3 entries" (the placeholders of the language strings)
-function fillIn(text, values) {
-    return text.replace(/\{(\w+)\}/g, function(match, name) {
-        return Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match;
-    });
-}
 
 // the number of entries of the list in the dialog (query-list-info.php), null until they are loaded; deleting
 // the list sends it, and the server deletes nothing if there are others by now
@@ -32,13 +28,14 @@ function indexOfList(id) {
     return -1;
 }
 
-// the lists which the entries can be moved to: all others (the choice is kept when the tabs move)
+// the lists which the entries can be moved to: all others where the user may enter entries (the choice is kept
+// when the tabs move)
 function fillMoveTargets() {
     var id = dialogListId();
     var selected = $('#list_move_target').val();
     var select = $('#list_move_target').empty();
     state.lists.forEach(function(list) {
-        if (list.id != id) {
+        if (list.id != id && mayInList('editor', list.id)) {
             select.append($('<option></option>').val(list.id).text(list.name));
         }
     });
@@ -47,18 +44,22 @@ function fillMoveTargets() {
     }
 }
 
-// the buttons which depend on the place of the list and on the number of lists
+// the buttons which depend on the place of the list and on the number of lists; the place among the tabs, and
+// deleting the list, are for its owner (a manager of a list shared with them renames it and moves its entries)
 function updateListButtons() {
     fillMoveTargets();
-    var single = state.lists.length < 2;
-    $('#list_move_target, #list_move_delete').prop('disabled', single);
-    $('#list_move_entries').prop('disabled', single || listInfo === null);
+    var noTarget = $('#list_move_target option').length === 0;
+    var own = ownLists().length;
+    $('#list_dialog').toggleClass('notOwner', !mayInList('owner', dialogListId()));
+    $('#list_move_target').prop('disabled', noTarget);
+    $('#list_move_delete').prop('disabled', noTarget || own < 2);
+    $('#list_move_entries').prop('disabled', noTarget || listInfo === null);
     var index = indexOfList(dialogListId());
     $('#list_move_earlier').prop('disabled', index <= 0);
-    $('#list_move_later').prop('disabled', index < 0 || index >= state.lists.length - 1);
-    // (the last list is kept, the server refuses to delete it)
-    $('#list_delete').prop('disabled', listInfo === null || state.lists.length < 2)
-        .attr('title', state.lists.length < 2 ? $T('LAST_LIST') : null);
+    $('#list_move_later').prop('disabled', index < 0 || index >= own - 1);
+    // (the last own list is kept, the server refuses to delete it)
+    $('#list_delete').prop('disabled', listInfo === null || own < 2)
+        .attr('title', own < 2 ? $T('LAST_LIST') : null);
 }
 
 // a new list: only the name; the field has the focus, as there is nothing else to do
@@ -141,7 +142,7 @@ export function deleteList() {
         closeDialog('#list_dialog');
         state.lists.splice(indexOfList(id), 1);
         if (state.reloadData.list_id == id) {
-            showList(state.lists[0].id);
+            showList(ownLists()[0].id);
         } else {
             loadLists();
         }
@@ -160,7 +161,7 @@ export function moveAllEntries() {
     if (listInfo === null || list === undefined || target === undefined) {
         return;
     }
-    var deleteList = $('#list_move_delete').prop('checked');
+    var deleteList = $('#list_move_delete').prop('checked') && mayInList('owner', id);
     var question = $T(deleteList ? 'CONFIRM_MOVE_ENTRIES_DELETE' : 'CONFIRM_MOVE_ENTRIES');
     if (!confirm(fillIn(question, { name: list.name, entries: listInfo.entries, target: target.name }))) {
         return;
@@ -178,11 +179,12 @@ export function moveAllEntries() {
 }
 
 // the buttons "Move left" (-1) and "Move right" (1): the tabs show the new order at once, the server saves it;
-// if it refuses, the order of the server is shown again
+// if it refuses, the order of the server is shown again. Only the own lists have an order (they come first in
+// state.lists; the shared ones follow in the order of the server).
 export function moveList(step) {
     var index = indexOfList(dialogListId());
     var other = index + step;
-    if (index < 0 || other < 0 || other >= state.lists.length) {
+    if (index < 0 || other < 0 || other >= ownLists().length || !mayInList('owner', dialogListId())) {
         return;
     }
     var moved = state.lists[index];
@@ -190,7 +192,7 @@ export function moveList(step) {
     state.lists[other] = moved;
     renderLists();
     updateListButtons();
-    var ids = state.lists.map(function(list) { return list.id; }).join(',');
+    var ids = ownLists().map(function(list) { return list.id; }).join(',');
     postAction('queries/list-order.php', { ids: ids }).catch(function(failure) {
         reportFailure('ERROR_WHILE_MODIFYING', failure);
         loadLists().always(updateListButtons);
