@@ -16,8 +16,14 @@ export function reload() {
     // recurring entries which are due are copied first; that modifies data,
     // so it is a POST request (with CSRF token) and not part of loading the list
     var todosLoaded = postAction('queries/reactivate-due.php').then(loadTodos, loadTodos);
+    var listsLoaded = loadLists();
+    return $.when(todosLoaded.catch($.noop), listsLoaded.catch($.noop));
+}
 
-    var listsLoaded = $.ajax({
+
+// the lists of the user (the tabs, in their order), e.g. after one was renamed; returns the request
+export function loadLists() {
+    return $.ajax({
         url: 'queries/query-lists.php',
         type: 'GET',
         dataType: 'text'
@@ -30,7 +36,6 @@ export function reload() {
         }
         renderLists();
     }).fail(reportLoadFailure);
-    return $.when(todosLoaded.catch($.noop), listsLoaded.catch($.noop));
 }
 
 

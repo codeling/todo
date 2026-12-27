@@ -13,6 +13,11 @@ section "Overdue" on top of the list, those due today in "Today" (highlighted), 
 (it is on by default while only overdue and today are shown). A new entry starts today; the start date can be changed
 in the dialog.
 
+Lists: each list is a tab below the entries. The button after the tabs (or "New list" in the menu) creates one;
+"Edit list" in the menu renames the list which is shown, moves its tab left or right, or deletes it with all its
+entries (open, completed and in the trash; the dialog shows how many, and asks first). The last list of a user is
+kept. An entry moves to another list in its dialog.
+
 Tags can be typed in front of the text in the line to enter an entry: `home, errands: buy milk`. The tags are the
 text before the first colon, if a space follows it, so a URL (`https://...`) or a time (`10:30`) is no tag, and
 the text may contain more colons (`work: read https://example.org`). A colon at the start enters a text which
@@ -107,6 +112,10 @@ rest of the file by hand, or restore the backup and start again. What the migrat
   (two users can each have a tag "home"), and entries record who created and completed them. Configure the login
   (see *Login with OpenID Connect*) and remove the HTTP authentication from the web server at the same time:
   `.htaccess` and `nginx.conf.sample` no longer have it, but a copy of their rules in a virtual host does.
+* `019`: lists are created, renamed, ordered and deleted in the application: the column `list.position` (the
+  order of the tabs; the existing lists keep their order), and `list.name` may no longer be empty (`NULL`). The new
+  include-only file `queries/lists.php` is denied by `.htaccess` and `nginx.conf.sample`; add it to a copy of their
+  rules.
 
 `sql/install.sql` creates a new database with the layout of the latest version (and `db.version`);
 `sql/uninstall.sql` removes it. The scripts of the first versions are in `sql/legacy/`; they cannot be

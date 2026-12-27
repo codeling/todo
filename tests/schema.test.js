@@ -159,6 +159,8 @@ function migrate(db, ...args) {
     return { status: res.status, out: res.stdout, err: res.stderr };
 }
 const migrationFiles = fs.readdirSync(path.join(__dirname, '..', 'sql', 'migrations')).sort();
+// the version of the last migration, which a new installation (sql/install.sql) has
+const LATEST = String(parseInt(migrationFiles[migrationFiles.length - 1], 10));
 const migrationFile = (number) => path.join('sql', 'migrations', migrationFiles.find((f) => f.startsWith(number)));
 
 // the upgrade scripts: run on a copy of the schema of version 12 (tests/fixtures/install-v12.sql),
@@ -201,13 +203,13 @@ test.describe('migrations', () => {
                     'ON DELETE CASCADE ON UPDATE CASCADE;' : '') + OLD_DATA);
             const res = migrate(DB_OLD, '--yes', OWNER);
             assert.equal(res.status, 0, res.err);
-            assert.match(res.out, /done, database version: 18/);
+            assert.match(res.out, new RegExp('done, database version: ' + LATEST));
             // duplicates merged into the tag with the lowest id, their entries moved, orphans removed:
             assert.deepEqual(sqlRows(`SELECT id, name FROM ${DB_OLD}.tags ORDER BY id`), [['1', 'Work'], ['3', 'home'], ['5', 'unused']]);
             assert.deepEqual(sqlRows(`SELECT todo_id, tag_id FROM ${DB_OLD}.todo_tags ORDER BY 1, 2`), [['1', '1'], ['2', '1'], ['2', '3']]);
             assert.deepEqual(sqlRows(`SELECT todo_id FROM ${DB_OLD}.recurringCopied`), [['1']]);
             assert.equal(sql(`SELECT COUNT(*) FROM ${DB_OLD}.todo`).trim(), '2');
-            assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '18');
+            assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), LATEST);
             assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
         });
     }
@@ -225,7 +227,7 @@ test.describe('migrations', () => {
         assert.deepEqual(sqlRows(`SELECT recurrenceMode, recurrenceInterval FROM ${DB_OLD}.todo ORDER BY id`), [
             [0, 1], [1, 1], [2, 1], [1, 10], [2, 2], [3, 1], [3, 2], [3, 3], [3, 4], [3, 6], [4, 1], [4, 2], [4, 5],
         ].map((row) => row.map(String)));
-        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '18');
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), LATEST);
         assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
     });
 
@@ -293,7 +295,7 @@ test.describe('migrations', () => {
         // the entries of the merged tags have the kept one, once
         assert.deepEqual(sqlRows(`SELECT todo_id, tag_id FROM ${DB_OLD}.todo_tags ORDER BY 1, 2`),
             [['1', '1'], ['1', '3'], ['2', '1'], ['2', '5'], ['2', '6'], ['3', '1'], ['4', '4'], ['4', '6']]);
-        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '18');
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), LATEST);
         assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
     });
 
@@ -326,7 +328,7 @@ test.describe('migrations', () => {
         assert.match(res.out, /applying 017-due-fixed\.sql \.\.\. ok/);
         assert.deepEqual(sqlRows(`SELECT id, dueFixed FROM ${DB_OLD}.todo ORDER BY id`),
             [['1', '0'], ['2', '0'], ['3', '1'], ['4', '1'], ['5', '0'], ['6', '0']]);
-        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '18');
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), LATEST);
         assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
     });
 
@@ -401,11 +403,24 @@ test.describe('migrations', () => {
         assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
     });
 
+    test('019: the lists keep their order (by id) and get a name if they had none', () => {
+        createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v18.sql') + `
+            INSERT INTO users (id, email, created_at) VALUES (1, 'a@example.org', UTC_TIMESTAMP());
+            INSERT INTO list (id, name, user_id) VALUES (3, 'Work', 1), (5, NULL, 1), (4, 'Home', 1);`);
+        const res = migrate(DB_OLD, '--yes');
+        assert.equal(res.status, 0, res.err);
+        assert.match(res.out, /applying 019-list-position\.sql \.\.\. ok/);
+        assert.deepEqual(sqlRows(`SELECT id, name, position FROM ${DB_OLD}.list ORDER BY position, id`),
+            [['3', 'Work', '0'], ['4', 'Home', '0'], ['5', '', '0']]);
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), LATEST);
+        assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
+    });
+
     test('the runner shows the pending migrations, and does nothing if the database is up to date', () => {
         createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v14.sql'));
         let res = migrate(DB_OLD, '--status');
         assert.equal(res.status, 0, res.err);
-        assert.match(res.out, /database version: 14, latest: 18\npending: 015-date-columns\.sql\npending: 016-plain-text\.php\n/);
+        assert.match(res.out, new RegExp('database version: 14, latest: ' + LATEST + '\npending: 015-date-columns\\.sql\npending: 016-plain-text\\.php\n'));
         assert.match(res.out, /pending: 017-due-fixed\.sql\npending: 018-users\.php\n    removes 1 list\(s\) with 0 entries and 0 tag\(s\)/);
         assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), '14');
         assert.equal(migrate(DB_OLD, '--yes', OWNER).status, 0);
@@ -419,7 +434,7 @@ test.describe('migrations', () => {
         sql(`UPDATE ${DB_OLD}.settings SET value='10' WHERE \`key\`='db.version'`);
         assert.match(migrate(DB_OLD, '--yes', OWNER).err, /oldest one this script upgrades is 11/);
         sql(`UPDATE ${DB_OLD}.settings SET value='99' WHERE \`key\`='db.version'`);
-        assert.match(migrate(DB_OLD, '--yes', OWNER).err, /version 99 but this program only knows version 18/);
+        assert.match(migrate(DB_OLD, '--yes', OWNER).err, new RegExp('version 99 but this program only knows version ' + LATEST));
         sql(`DROP DATABASE ${DB_OLD}; CREATE DATABASE ${DB_OLD}`);
         const res = migrate(DB_OLD, '--yes', OWNER);
         assert.equal(res.status, 1);

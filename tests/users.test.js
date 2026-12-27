@@ -102,8 +102,9 @@ test('transfer-lists moves the lists, the entries and the tags, merging tags of 
     assert.deepEqual(sqlRows('SELECT id, user_id FROM list ORDER BY id'), [['0', '2'], ['1', '2'], ['2', '2']]);
     assert.deepEqual(sqlRows('SELECT user_id, name FROM tags ORDER BY name'), [['2', 'alice-only'], ['2', 'common'], ['2', 'mine']]);
     assert.deepEqual(sqlRows(`SELECT tag_id FROM todo_tags WHERE todo_id=${both} AND tag_id=${bobCommon}`), [[bobCommon]]);
-    // bob uses them through the application, alice has no lists (and gets a new one at the next page)
-    assert.deepEqual((await get('query-lists.php', bob)).json.map((l) => l.id), [0, 1, 2]);
+    // bob uses them through the application, after his own list; alice has no lists (and gets a new one at the next page)
+    assert.deepEqual((await get('query-lists.php', bob)).json.map((l) => l.id), [2, 0, 1]);
+    assert.deepEqual(sqlRows('SELECT id, position FROM list ORDER BY id'), [['0', '1'], ['1', '1'], ['2', '0']]);
     const tags = async (listId) => (await get(`query-tags.php?list_id=${listId}`, bob)).json.map((t) => t.name).sort();
     assert.deepEqual(await tags(0), ['common', 'mine']);
     assert.deepEqual(await tags(1), ['alice-only']);

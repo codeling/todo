@@ -41,9 +41,11 @@ CREATE TABLE `oidc_group_members` (
 
 CREATE TABLE `list` (
 	`id` int NOT NULL AUTO_INCREMENT,
-	`name` VARCHAR(255),
+	`name` varchar(255) NOT NULL,
 	-- the owner
 	`user_id` int NOT NULL,
+	-- the order of the owner's lists (the tabs): the smallest first, then by id
+	`position` int NOT NULL DEFAULT 0,
 	PRIMARY KEY (`id`),
 	KEY `list_user_id` (`user_id`),
 	CONSTRAINT `list_user_id_users` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON UPDATE CASCADE
@@ -124,7 +126,7 @@ CREATE TABLE `settings` (
 	PRIMARY KEY(`key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
-INSERT INTO `settings` (`key`, `value`) VALUES ("db.version", "18");
+INSERT INTO `settings` (`key`, `value`) VALUES ("db.version", "19");
 
 -- (the users and their first lists are created when they log in for the first time)
 

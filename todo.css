@@ -432,7 +432,8 @@ dialog.showHelp .modify_help {
     margin: 8px 0 4px;
     overflow-x: auto;
 }
-.listTab {
+.listTab,
+.listAdd {
     flex: none;
     min-height: 36px;
     padding: 4px 14px;
@@ -443,6 +444,17 @@ dialog.showHelp .modify_help {
     font: inherit;
     cursor: pointer;
 }
+/* the button at the end of the tabs: a new list */
+.listAdd {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-style: dashed;
+}
+/* the dialog of a list: for a new one only the name */
+#list_dialog.newList .list_edit_only {
+    display: none;
+}
 .listTab[aria-current="true"] {
     border-color: var(--accent);
     background: var(--accent);
@@ -450,6 +462,7 @@ dialog.showHelp .modify_help {
     font-weight: bold;
 }
 .listTab:focus-visible,
+.listAdd:focus-visible,
 .tagFilter:focus-visible,
 .tagManage:focus-visible,
 .menuItem:focus-visible {

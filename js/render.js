@@ -109,7 +109,8 @@ export function toggleTodayOnly() {
 }
 
 
-// the lists: a button for each (a tab), the one which is shown is marked
+// the lists: a button for each (a tab), the one which is shown is marked; at the end a button for a new list
+// (main.js connects it, it opens the dialog of lists.js)
 export function renderLists() {
     $('#lists').empty();
     for (var i=0; i<state.lists.length; ++i) {
@@ -117,24 +118,33 @@ export function renderLists() {
             .attr('aria-current', state.lists[i].id == state.reloadData.list_id ? 'true' : 'false')
             .attr('data-list-id', state.lists[i].id).appendTo('#lists');
     }
+    $('<button type="button" class="listAdd" id="newListTab"></button>').html(icon('add'))
+        .attr({ title: $T('NEW_LIST'), 'aria-label': $T('NEW_LIST') }).appendTo('#lists');
     $('#lists .listTab').on('click', function() {
         var id = $(this).attr('data-list-id');
         if (id == state.reloadData.list_id) {
             return;
         }
-        state.reloadData.list_id = id;
-        // (the tags of the other list are other tags)
-        state.filterTags = [];
-        $('#lists .listTab').attr('aria-current', 'false');
-        $(this).attr('aria-current', 'true');
-        reload();
-        reloadTagList();
+        showList(id);
     });
 
     $('#modify_list').empty();
     for (var j=0; j<state.lists.length; ++j) {
         $('#modify_list').append($('<option></option>').val(state.lists[j].id).text(state.lists[j].name));
     }
+}
+
+
+// shows another list (a tab, or a list which was just created): its entries and its tags
+export function showList(id) {
+    state.reloadData.list_id = id;
+    // (the tags of the other list are other tags)
+    state.filterTags = [];
+    $('#lists .listTab').each(function() {
+        $(this).attr('aria-current', $(this).attr('data-list-id') == id ? 'true' : 'false');
+    });
+    reload();
+    reloadTagList();
 }
 
 

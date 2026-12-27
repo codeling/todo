@@ -59,6 +59,16 @@ Most are vendor or review pages, not usage statistics: they show what is common,
   3. Deployment: Basic auth removed from `.htaccess`, `nginx.conf.sample` and the container (`TODO_OIDC_...`
      replace `TODO_USER` / `TODO_PASSWORD`), README.
   4. `scripts/users.php` (user management on the command line).
+* Stage 2 (list management): `queries/list-create.php`, `list-rename.php`, `list-delete.php`, `list-order.php`
+  and `query-list-info.php`, migration 019 (`list.position`), the dialog of a list (`js/lists.js`): the button after
+  the tabs and "New list" / "Edit list" in the menu. Details:
+  - Deleting a list names the number of entries the user agreed to delete (the dialog shows it); if the list has
+    others by then, nothing is deleted (409). The lists of the user are locked meanwhile, so an entry entered at
+    the same time is either counted or refused. The last list of a user is kept.
+  - The order is a position per list; the buttons "Move left" / "Move right" save it at once (the request names
+    all lists of the user, and is refused if they changed). The page starts with the first tab, a new list is
+    the last one, and `scripts/users.php transfer-lists` puts the lists after those of the receiving user.
+  - At most 100 lists per user; list names as typed, 1 to 255 characters (duplicates are allowed).
 * Changes against the plan below, found while implementing:
   - No separate login cookie: the session cookie itself is `SameSite=Lax` (a `Strict` one is not sent with the
     redirect back from the provider, nor with the redirect after it). Every modifying request still needs the

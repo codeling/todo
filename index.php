@@ -47,6 +47,8 @@ $userName = $user['name'] !== '' ? $user['name'] : (string)$user['email'];
               <button type="button" id="emptyTrash" class="menuItem" hidden><?php echo(iconSvg("delete"));?><?php echo(TodoLang::_("EMPTY_TRASH"));?></button>
               <button type="button" id="loadMoreCompleted" class="menuItem"><?php echo(iconSvg("show-more"));?><?php echo(TodoLang::_("LOAD_MORE_COMPLETED"));?></button>
               <button type="button" id="loadLessCompleted" class="menuItem" disabled><?php echo(iconSvg("show-less"));?><?php echo(TodoLang::_("LOAD_LESS_COMPLETED"));?></button>
+              <button type="button" id="newList" class="menuItem"><?php echo(iconSvg("add"));?><?php echo(TodoLang::_("NEW_LIST"));?></button>
+              <button type="button" id="editList" class="menuItem"><?php echo(iconSvg("edit"));?><?php echo(TodoLang::_("EDIT_LIST"));?></button>
               <button type="button" id="manageTags" class="menuItem"><?php echo(iconSvg("tag"));?><?php echo(TodoLang::_("MANAGE_TAGS"));?></button>
               <a href="statistics.php" id="statisticsLink" class="menuItem"><?php echo(iconSvg("chart"));?><?php echo(TodoLang::_("SHOW_STATISTICS"));?></a>
               <button type="button" id="showLog" class="menuItem"><?php echo(iconSvg("note"));?><?php echo(TodoLang::_("SHOW_LOG"));?></button>
@@ -142,6 +144,31 @@ $userName = $user['name'] !== '' ? $user['name'] : (string)$user['email'];
     <dialog id="tags_dialog" aria-labelledby="tags_dialog_title">
       <?php echo(dialogHeaderHtml("tags_dialog_title", TodoLang::_("MANAGE_TAGS"))); ?>
       <div class="dialog_body" tabindex="-1" autofocus id="tags_dialog_list"></div>
+    </dialog>
+    <!-- a new list, or the current one: its name, its place among the tabs, and deleting it (js/lists.js) -->
+    <dialog id="list_dialog" aria-labelledby="list_dialog_title">
+      <?php echo(dialogHeaderHtml("list_dialog_title", TodoLang::_("EDIT_LIST"))); ?>
+      <div class="dialog_body" tabindex="-1" autofocus>
+        <form id="listform">
+          <input type="hidden" id="list_id" name="list_id" />
+          <?php echo(formLineStartHtml("list_name", TodoLang::_("LIST_NAME")));?>
+            <input type="text" id="list_name" name="list_name" maxlength="255" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="<?php echo(htmlspecialchars(TodoLang::_("LIST_NAME_PLACEHOLDER")));?>" />
+          <?php echo(formLineEndHtml("list_name"));?>
+          <div class="list_edit_only">
+          <?php echo(formLineStartHtml("list_entries", TodoLang::_("LIST_ENTRIES")));?>
+            <input type="text" id="list_entries" name="list_entries" readonly="true" />
+          <?php echo(formLineEndHtml("list_entries"));?>
+          </div>
+        </form>
+        <div class="dialog_actions list_edit_only">
+          <?php echo(dialogButtonHtml("list_move_earlier", "", TodoLang::_("LIST_MOVE_EARLIER"))); ?>
+          <?php echo(dialogButtonHtml("list_move_later", "", TodoLang::_("LIST_MOVE_LATER"))); ?>
+        </div>
+      </div>
+      <div class="dialog_footer">
+        <?php echo(dialogButtonHtml("list_delete", "danger dialog_footer_start list_edit_only", TodoLang::_("DELETE"), "delete")); ?>
+        <?php echo(dialogCancelButtonHtml().dialogButtonHtml("list_save", "primary", TodoLang::_("SAVE"), "check")); ?>
+      </div>
     </dialog>
     <dialog id="tag_dialog" aria-labelledby="tag_dialog_title">
       <?php echo(dialogHeaderHtml("tag_dialog_title", TodoLang::_("EDIT_TAG"))); ?>

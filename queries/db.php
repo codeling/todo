@@ -136,11 +136,11 @@ function todoUserId() {
     return $userId = (int)$row[0];
 }
 
-// The list the page starts with: the user's first list. A user without lists (they were all handed over to
-// another user with scripts/users.php) gets a new one, so there is always a list to enter entries into.
+// The list the page starts with: the user's first list (the first tab). A user without lists (they were all handed
+// over to another user with scripts/users.php) gets a new one, so there is always a list to enter entries into.
 function todoFirstListId($db, $userId) {
-    $row = dbExec($db, "SELECT MIN(id) FROM list WHERE user_id=?", array((int)$userId))->get_result()->fetch_row();
-    if ($row[0] !== null) {
+    $row = dbExec($db, "SELECT id FROM list WHERE user_id=? ORDER BY position, id LIMIT 1", array((int)$userId))->get_result()->fetch_row();
+    if ($row !== null) {
         return (int)$row[0];
     }
     dbExec($db, "INSERT INTO list (name, user_id) VALUES (?, ?)", array(TodoLang::_("DEFAULT_LIST_NAME"), (int)$userId));
