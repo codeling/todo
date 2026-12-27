@@ -456,6 +456,18 @@ test.describe('migrations', () => {
         sql(`USE ${DB_FRESH}; DELETE FROM list; DELETE FROM oidc_groups; DELETE FROM users`);
     });
 
+    test('021: the lists get a revision, 0 for the existing ones', () => {
+        createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v20.sql') + `
+            INSERT INTO users (id, email, created_at) VALUES (1, 'a@example.org', UTC_TIMESTAMP());
+            INSERT INTO list (id, name, user_id, position) VALUES (3, 'Work', 1, 1);`);
+        const res = migrate(DB_OLD, '--yes');
+        assert.equal(res.status, 0, res.err);
+        assert.match(res.out, /applying 021-list-revision\.sql \.\.\. ok/);
+        assert.deepEqual(sqlRows(`SELECT id, name, position, revision FROM ${DB_OLD}.list`), [['3', 'Work', '1', '0']]);
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), LATEST);
+        assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
+    });
+
     test('the runner shows the pending migrations, and does nothing if the database is up to date', () => {
         createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v14.sql'));
         let res = migrate(DB_OLD, '--status');

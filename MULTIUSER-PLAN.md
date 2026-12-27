@@ -111,7 +111,15 @@ Most are vendor or review pages, not usage statistics: they show what is common,
      deleting for the owner, "Manage tags" for the owner (the tags are theirs). Entries can be moved only to
      lists where the user is an editor. `list-share.php` also changes the role of a member by id (a user may
      have no e-mail address).
-  3. Freshness (planned): `list.revision` and polling.
+  3. Freshness: migration 021 (`list.revision`), counted up by every change of the entries of a list (or of the
+     tags of its entries; `touchLists()` / `touchListsOfTag()` in `queries/db.php`, in a transaction before the
+     change, so that concurrent inserts into one list do not deadlock on its row). `query-lists.php` returns the
+     revisions, `query-todos.php` the one it read before the entries (`X-Todo-List-Revision`, so a change is never
+     missed, at most loaded twice). The page polls `query-lists.php` every 60 s while it is visible, and when it
+     becomes visible or gets the focus (at most every 10 s): changed lists change the tabs, a list which is gone
+     shows the first own one with a message, and a newer revision of the list which is shown loads its entries
+     again, unless a dialog is open or a request is running (then the next time). The page's own changes count
+     too, so they cause one more load; telling them apart would need every endpoint to answer with the revision.
 * Changes against the plan below, found while implementing:
   - No separate login cookie: the session cookie itself is `SameSite=Lax` (a `Strict` one is not sent with the
     redirect back from the provider, nor with the redirect after it). Every modifying request still needs the

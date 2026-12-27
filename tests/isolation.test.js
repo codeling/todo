@@ -80,8 +80,9 @@ test('each user sees only their own lists, entries and tags', async () => {
     await entry(alice, 1, 'of alice', 'work,common');
     await entry(bob, USERS.bob, 'of bob', 'home,common');
     const own = { role: 'owner', owner: null, shared: false };
-    assert.deepEqual((await get('query-lists.php', alice)).json, [{ id: 0, name: 'Main', ...own }, { id: 1, name: 'Work', ...own }]);
-    assert.deepEqual((await get('query-lists.php', bob)).json, [{ id: 2, name: 'Other', ...own }]);
+    // (the lists with a new entry have a new revision)
+    assert.deepEqual((await get('query-lists.php', alice)).json, [{ id: 0, name: 'Main', ...own, revision: 0 }, { id: 1, name: 'Work', ...own, revision: 1 }]);
+    assert.deepEqual((await get('query-lists.php', bob)).json, [{ id: 2, name: 'Other', ...own, revision: 1 }]);
     const todos = async (sess, listId) => (await get(`query-todos.php?list_id=${listId}`, sess)).json.map((t) => t.todo);
     assert.deepEqual(await todos(alice, 1), ['of alice']);
     assert.deepEqual(await todos(bob, 2), ['of bob']);

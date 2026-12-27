@@ -126,11 +126,11 @@ test('query-lists shows the own lists in their order, then the shared ones with 
     share('viewer', { listId: 0 });
     sql(`INSERT INTO list_share (list_id, user_id, role, created_at) VALUES (5, ${USERS.alice}, 3, UTC_TIMESTAMP())`);
     assert.deepEqual((await get('query-lists.php', bob)).json, [
-        { id: 2, name: 'Other', role: 'owner', owner: null, shared: false },
-        { id: 5, name: 'Garden', role: 'owner', owner: null, shared: true },
-        { id: 6, name: 'Bob 2', role: 'owner', owner: null, shared: false },
-        { id: 0, name: 'Main', role: 'viewer', owner: 'Alice', shared: true },
-        { id: 1, name: 'Work', role: 'editor', owner: 'Alice', shared: true },
+        { id: 2, name: 'Other', role: 'owner', owner: null, shared: false, revision: 0 },
+        { id: 5, name: 'Garden', role: 'owner', owner: null, shared: true, revision: 0 },
+        { id: 6, name: 'Bob 2', role: 'owner', owner: null, shared: false, revision: 0 },
+        { id: 0, name: 'Main', role: 'viewer', owner: 'Alice', shared: true, revision: 0 },
+        { id: 1, name: 'Work', role: 'editor', owner: 'Alice', shared: true, revision: 0 },
     ]);
     assert.deepEqual((await get('query-lists.php', alice)).json.map((l) => [l.id, l.role, l.owner]),
         [[1, 'owner', null], [0, 'owner', null], [5, 'manager', 'Bob']]);

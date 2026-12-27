@@ -15,6 +15,7 @@
     requireOwnTag($db, $id);
     requireOwnTag($db, $merge_id);
     $affectedRows = withTransaction($db, function () use ($db, $id, $merge_id) {
+        touchListsOfTag($db, $id);
         // delete entries which already have the merge tag:
         dbExec($db, "DELETE t1 FROM `todo_tags` AS t1 ".
             "INNER JOIN `todo_tags` t2 ".

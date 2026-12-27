@@ -64,6 +64,8 @@ function copyRecurringEntry($db, $id, $creationDate)
             $db->rollback();
             return false;
         }
+        // (the list of the copy has a new entry: before inserting it, see touchLists())
+        dbExec($db, "UPDATE list SET revision=revision+1 WHERE id=(SELECT list_id FROM todo WHERE id=?)", array((int)$id));
         // new due date: recurrence interval after completion (anchor 0) or after due date (anchor 1);
         // start date keeps its distance to the due date (or equals the due date if there is none)
         $nextDue = recurrenceNextSql("IF(recurrenceAnchor=0, completionDate, dueDate)");

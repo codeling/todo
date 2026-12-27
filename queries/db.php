@@ -206,6 +206,24 @@ function requireListRole($db, $listId, $minRole) {
     return $role;
 }
 
+// A change of the entries of the lists (or of their tags): their revision is counted up, which the pages of their
+// members compare with the one of the entries they show (query-lists.php, query-todos.php, js/load.js). In a
+// transaction, call it before the change: the row of the list is locked then for the rest of it, so that two
+// transactions which insert into the same list (whose foreign key check locks the list row for reading) do not
+// deadlock when they both want to write it afterwards.
+function touchLists($db, $listIds) {
+    $ids = array_values(array_unique(array_map('intval', $listIds)));
+    if (count($ids) > 0) {
+        dbExec($db, "UPDATE list SET revision=revision+1 WHERE id IN (".implode(',', array_fill(0, count($ids), '?')).")", $ids);
+    }
+}
+
+// the same for the lists with entries which have the tag
+function touchListsOfTag($db, $tagId) {
+    dbExec($db, "UPDATE list SET revision=revision+1 WHERE id IN ".
+        "(SELECT t.list_id FROM todo t JOIN todo_tags r ON r.todo_id=t.id WHERE r.tag_id=?)", array((int)$tagId));
+}
+
 // the same for the list of an entry; returns the ID of that list
 function requireTodoRole($db, $todoId, $minRole) {
     $row = dbExec($db, "SELECT list_id FROM todo WHERE id=?", array((int)$todoId))->get_result()->fetch_row();

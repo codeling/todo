@@ -41,6 +41,7 @@
             $db->rollback();
             return array(409, "LAST_LIST");
         }
+        touchLists($db, array($id, $targetId));
         $moved = dbExec($db, "UPDATE todo SET list_id=?, version=version+1 WHERE list_id=?", array($targetId, $id))->affected_rows;
         if ($owners[$id] !== $owners[$targetId]) {
             remapListTags($db, $targetId);
