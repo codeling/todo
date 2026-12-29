@@ -4,7 +4,7 @@ const TODO_API_REQUEST = true;
 require("db.php");
 $db = todoDb();
 $list_id=(int)(isset($_GET["list_id"]) ? $_GET["list_id"] : 0);
-requireOwnList($db, $list_id);
+requireListRole($db, $list_id, LIST_ROLE_VIEWER);
 $sql = "SELECT id, name, COUNT(todo_id) AS tagCount FROM tags t ".
     "LEFT JOIN todo_tags r ON t.id=r.tag_id ".
 	"WHERE EXISTS (SELECT 1 FROM todo i WHERE r.todo_id=i.id AND i.list_id=?)".

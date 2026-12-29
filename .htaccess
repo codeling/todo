@@ -24,7 +24,7 @@ RedirectMatch 404 ^.*/webicons/(?!icons/)
 RedirectMatch 301 ^(.*/)statistik\.php$ $1statistics.php
 
 # helper scripts which are only included by the query endpoints
-<FilesMatch "^(db|date|tags|todo-list-query|recurrence|db-connect|endpoint|response|todo-input|limits|statistics-data|accounts|oidc|lists)\.php$">
+<FilesMatch "^(db|date|tags|todo-list-query|recurrence|db-connect|endpoint|response|todo-input|limits|statistics-data|accounts|oidc|lists|sharing)\.php$">
     Require all denied
 </FilesMatch>
 

@@ -85,6 +85,10 @@ $oidc_client_secret = "";
 # members of these groups are administrators (empty: the
 # flag set by scripts/users.php is kept):
 # $oidc_admin_groups = array("todo-admins");
+# the groups lists may be shared with (none by default: the
+# names of these groups are shown to the users); a name
+# which ends with * stands for all groups starting with it:
+# $oidc_shareable_groups = array("family", "team-*");
 #
 # the redirect URIs, if the ones derived from the request
 # are wrong (e.g. behind a proxy which changes the host):

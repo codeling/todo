@@ -6,7 +6,7 @@
     require("todo-list-query.php");
 
     $list_id = (int)(isset($_GET["list_id"]) ? $_GET["list_id"] : 0);
-    requireOwnList($db, $list_id);
+    requireListRole($db, $list_id, LIST_ROLE_VIEWER);
     $incomplete = isset($_GET["incomplete"])? $_GET["incomplete"] === 'true': false;
     $age = isset($_GET["age"])? (int)$_GET["age"]: 0;
     $params = array($list_id, $age);

@@ -6,7 +6,7 @@ const { BASE, USERS, sql, sqlRows, resetDb, session, authFetch, post, get, asser
 // one entered (lists, entries, tags, statistics), and what a user does is recorded as theirs (created_by,
 // completed_by). Lists 0 and 1 belong to alice, list 2 to bob (tests/lib.js).
 
-const denied = 'Access denied: this list or entry does not belong to you!';
+const denied = 'Access denied: this list or entry is not yours and not shared with you!';
 const fields = (over) => ({
     todo: 'item', due: '', start: '', effort: 1, notes: '', tags: '',
     recurrenceMode: 0, recurrenceInterval: 1, recurrenceAnchor: 0, ...over,
@@ -79,8 +79,9 @@ test('neither user can read or change the lists, entries and tags of the other o
 test('each user sees only their own lists, entries and tags', async () => {
     await entry(alice, 1, 'of alice', 'work,common');
     await entry(bob, USERS.bob, 'of bob', 'home,common');
-    assert.deepEqual((await get('query-lists.php', alice)).json, [{ id: 0, name: 'Main' }, { id: 1, name: 'Work' }]);
-    assert.deepEqual((await get('query-lists.php', bob)).json, [{ id: 2, name: 'Other' }]);
+    const own = { role: 'owner', owner: null, shared: false };
+    assert.deepEqual((await get('query-lists.php', alice)).json, [{ id: 0, name: 'Main', ...own }, { id: 1, name: 'Work', ...own }]);
+    assert.deepEqual((await get('query-lists.php', bob)).json, [{ id: 2, name: 'Other', ...own }]);
     const todos = async (sess, listId) => (await get(`query-todos.php?list_id=${listId}`, sess)).json.map((t) => t.todo);
     assert.deepEqual(await todos(alice, 1), ['of alice']);
     assert.deepEqual(await todos(bob, 2), ['of bob']);

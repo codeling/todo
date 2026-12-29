@@ -16,7 +16,7 @@
         rejectRequest(422, "INVALID_DUE_FIXED");
     }
     $list_id = (int)postParam('list_id');
-    requireOwnList($db, $list_id);
+    requireListRole($db, $list_id, LIST_ROLE_EDITOR);
     $sql = "INSERT INTO todo ".
             "(creationDate, created_by, description, dueDate, dueFixed, startDate, effort, notes, list_id) ".
         "VALUES ".
