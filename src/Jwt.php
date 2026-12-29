@@ -77,7 +77,8 @@ final class Jwt
 		$token = self::decode($jwt);
 		$alg = $token['header']['alg'] ?? null;
 		if (!is_string($alg) || !in_array($alg, $algorithms, true) || !in_array($alg, self::ALGORITHMS, true)) {
-			throw new \UnexpectedValueException('token: algorithm not accepted: ' . var_export($alg, true));
+			throw new \UnexpectedValueException('token: algorithm not accepted: ' . var_export($alg, true) .
+				' (accepted: ' . implode(', ', array_intersect($algorithms, self::ALGORITHMS)) . ')');
 		}
 		if (isset($token['header']['crit'])) {
 			// no extensions are understood, so a token which requires one must be refused (RFC 7515, 4.1.11)
