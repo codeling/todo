@@ -40,6 +40,9 @@ function todoOidc() {
             'scopes' => todoConfigList('oidc_scopes') ?: array('openid', 'profile', 'email'),
             // the discovery document and the keys of the provider, for an hour (a folder of this installation)
             'cache_dir' => rtrim(sys_get_temp_dir(), '/\\').'/todo-oidc-'.substr(hash('sha256', __DIR__), 0, 16),
+            // the algorithms of ID tokens which are accepted (all which WebAuth\Jwt supports, by default); a name
+            // it does not support is an error of the constructor, which login.php logs
+            'algorithms' => todoConfigList('oidc_algorithms') ?: WebAuth\Jwt::ALGORITHMS,
             'allow_http' => todoConfig('oidc_allow_http') === true,
         ));
     }

@@ -14,3 +14,5 @@ $oidc_allowed_groups = "todo-users";
 $oidc_admin_groups = "admins";
 // (tests/sharing.test.js: lists can be shared with these groups)
 $oidc_shareable_groups = "family, team-*";
+# (the mock signs with RS256, and with ES384 or EdDSA when asked: tests/login.test.js)
+$oidc_algorithms = "RS256, ES384";

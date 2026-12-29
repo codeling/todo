@@ -10,6 +10,7 @@
 // POST /control (JSON) changes what the next login gets, for the tests of failures (tests/auth.test.js):
 //   {"idToken": {...claims to replace...}}   e.g. {"nonce": "wrong"}, {"aud": "other"}, {"exp": 0}
 //   {"badSignature": true}                    signed with a key which is not in the key set
+//   {"alg": "ES384"}                          the algorithm of the ID token: RS256 (default), ES384 or EdDSA
 //   {"error": "access_denied"}                the authorization answers with this error
 //   {"claims": {"bob": {...}}}                more claims for a user (e.g. groups), until reset
 //   {"reset": true}                           everything back to normal
@@ -27,7 +28,14 @@ const key = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const otherKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 // (a new key ID at each start: an application which cached the keys of an earlier start fetches them again)
 const KID = 'test-key-' + crypto.randomBytes(4).toString('hex');
-const jwk = { ...key.publicKey.export({ format: 'jwk' }), kid: KID, use: 'sig', alg: 'RS256' };
+// the keys of the other algorithms (all in the key set; the discovery document names RS256 and ES384 only)
+const KEYS = {
+    RS256: { key, kid: KID, sign: (input, k) => crypto.sign('sha256', input, k) },
+    ES384: { key: crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' }), kid: KID + '-es384',
+        sign: (input, k) => crypto.sign('sha384', input, { key: k, dsaEncoding: 'ieee-p1363' }) },
+    EdDSA: { key: crypto.generateKeyPairSync('ed25519'), kid: KID + '-eddsa', sign: (input, k) => crypto.sign(null, input, k) },
+};
+const jwks = Object.entries(KEYS).map(([alg, k]) => ({ ...k.key.publicKey.export({ format: 'jwk' }), kid: k.kid, use: 'sig', alg }));
 
 const codes = new Map();
 let control = {};
@@ -36,9 +44,13 @@ let lastLogout = null;
 
 const b64url = (data) => Buffer.from(data).toString('base64url');
 
-function sign(claims, privateKey) {
-    const input = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: KID })) + '.' + b64url(JSON.stringify(claims));
-    return input + '.' + crypto.sign('sha256', Buffer.from(input), privateKey).toString('base64url');
+// (a bad signature: made with a key of the same type which is not in the key set)
+function sign(claims, alg = 'RS256', bad = false) {
+    const k = KEYS[alg];
+    const input = b64url(JSON.stringify({ alg, typ: 'JWT', kid: k.kid })) + '.' + b64url(JSON.stringify(claims));
+    const privateKey = !bad ? k.key.privateKey : alg === 'RS256' ? otherKey.privateKey
+        : crypto.generateKeyPairSync(alg === 'ES384' ? 'ec' : 'ed25519', alg === 'ES384' ? { namedCurve: 'P-384' } : {}).privateKey;
+    return input + '.' + k.sign(Buffer.from(input), privateKey).toString('base64url');
 }
 
 function userClaims(name) {
@@ -101,14 +113,14 @@ const server = http.createServer(async (req, res) => {
                 end_session_endpoint: ISSUER + '/logout',
                 response_types_supported: ['code'],
                 subject_types_supported: ['public'],
-                id_token_signing_alg_values_supported: ['RS256'],
+                id_token_signing_alg_values_supported: ['RS256', 'ES384'],
                 token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
                 code_challenge_methods_supported: ['S256'],
                 authorization_response_iss_parameter_supported: true,
             });
         }
         if (url.pathname === '/jwks') {
-            return send(res, 200, { keys: [jwk] });
+            return send(res, 200, { keys: jwks });
         }
         if (url.pathname === '/authorize') {
             const redirectUri = q.get('redirect_uri');
@@ -150,7 +162,7 @@ const server = http.createServer(async (req, res) => {
                 iss: ISSUER, aud: CLIENT_ID, iat: now, exp: now + 300, nonce: grant.nonce,
                 ...userClaims(grant.user), ...(control.idToken || {}),
             };
-            const idToken = sign(claims, control.badSignature ? otherKey.privateKey : key.privateKey);
+            const idToken = sign(claims, control.alg || 'RS256', !!control.badSignature);
             return send(res, 200, { access_token: 'access-' + grant.user, token_type: 'Bearer', expires_in: 300, id_token: idToken });
         }
         if (url.pathname === '/userinfo') {
@@ -181,7 +193,7 @@ const server = http.createServer(async (req, res) => {
             if (change.claims) {
                 extraClaims = { ...extraClaims, ...change.claims };
             }
-            for (const name of ['idToken', 'badSignature', 'error']) {
+            for (const name of ['idToken', 'badSignature', 'error', 'alg']) {
                 if (name in change) {
                     control[name] = change[name];
                 }

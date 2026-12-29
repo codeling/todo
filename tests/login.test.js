@@ -189,6 +189,21 @@ test('ID tokens which are not valid are refused', async () => {
     assert.deepEqual(sqlRows("SELECT COUNT(*) FROM users WHERE last_login_at IS NOT NULL"), [['0']]);
 });
 
+test('ID tokens are accepted only in the algorithms of $oidc_algorithms', async () => {
+    // (tests/config.test.php: RS256 and ES384; the mock has a key of each and of EdDSA)
+    await oidcControl({ reset: true, alg: 'ES384' });
+    const { cookie, callback: url } = await begin('alice');
+    const answer = await callback(url, cookie);
+    assert.equal(answer.status, 302, answer.text);
+    assert.equal(await loggedIn(answer.cookie), true);
+    // with a key of the provider and a valid signature, but EdDSA
+    await oidcControl({ reset: true, alg: 'EdDSA' });
+    await refused('bob', 400, /The login could not be completed/);
+    await oidcControl({ reset: true, alg: 'ES384', badSignature: true });
+    await refused('bob', 400, /The login could not be completed/);
+    await oidcControl({ reset: true });
+});
+
 test('a login which the provider refuses', async () => {
     await oidcControl({ error: 'access_denied' });
     await refused('alice', 403, /did not log you in/);

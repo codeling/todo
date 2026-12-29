@@ -36,5 +36,7 @@ if (isset($login['error'])) {
     exitWithMessagePage(403, TodoLang::_("LOGIN_FAILED"), TodoLang::_($login['error']), TodoLang::_("LOGOUT_AT_PROVIDER"),
         todoBasePath().'/logout.php?provider=1');
 }
+// (which algorithm the provider signs with, for $oidc_algorithms: see README.md)
+error_log("todo: login of user ".$login['user_id']." (ID token signed with ".$result['algorithm'].")");
 todoStartLogin($login['user_id'], $result['id_token']);
 header('Location: '.$return, true, 302);

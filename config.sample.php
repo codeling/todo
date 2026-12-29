@@ -90,6 +90,12 @@ $oidc_client_secret = "";
 # which ends with * stands for all groups starting with it:
 # $oidc_shareable_groups = array("family", "team-*");
 #
+# the algorithms of ID tokens which are accepted (default: all
+# of RS256, RS384, RS512, ES256, ES384, ES512, EdDSA); the
+# provider must sign the tokens of this client with one of them
+# (each login logs the one it used; see README.md):
+# $oidc_algorithms = array("RS256", "ES384");
+#
 # the redirect URIs, if the ones derived from the request
 # are wrong (e.g. behind a proxy which changes the host):
 # $oidc_redirect_uri = "https://todo.example.org/oidc-callback.php";
