@@ -44,6 +44,11 @@ async function assertNoAccess(sess, { listId, todoId, tagId, ownTagId, ownListId
     assertError(await post('delete-tag.php', { id: tagId }, sess), 403, denied, what('delete-tag'));
     assertError(await post('merge-tag.php', { id: tagId, merge_id: ownTagId }, sess), 403, denied, what('merge-tag'));
     assertError(await post('merge-tag.php', { id: ownTagId, merge_id: tagId }, sess), 403, denied, what('merge-tag into'));
+    assertError(await get(`query-list-info.php?list_id=${listId}`, sess), 403, denied, what('query-list-info'));
+    assertError(await post('list-rename.php', { id: listId, list_name: 'x' }, sess), 403, denied, what('list-rename'));
+    assertError(await post('list-delete.php', { id: listId, entries: 1 }, sess), 403, denied, what('list-delete'));
+    assertError(await post('list-move-entries.php', { id: listId, target_id: ownListId, delete: 1 }, sess), 403, denied, what('list-move-entries'));
+    assertError(await post('list-move-entries.php', { id: ownListId, target_id: listId }, sess), 403, denied, what('list-move-entries into'));
 }
 
 const snapshot = () => ({

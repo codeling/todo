@@ -432,7 +432,8 @@ dialog.showHelp .modify_help {
     margin: 8px 0 4px;
     overflow-x: auto;
 }
-.listTab {
+.listTab,
+.listAdd {
     flex: none;
     min-height: 36px;
     padding: 4px 14px;
@@ -443,6 +444,27 @@ dialog.showHelp .modify_help {
     font: inherit;
     cursor: pointer;
 }
+/* the button at the end of the tabs: a new list */
+.listAdd {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-style: dashed;
+}
+/* the dialog of a list: for a new one only the name */
+#list_dialog.newList .list_edit_only {
+    display: none;
+}
+/* the checkbox below the target of "Move all": in the column of the fields */
+.list_move_delete_line .modify_field {
+    grid-column: 2;
+}
+.checkLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
 .listTab[aria-current="true"] {
     border-color: var(--accent);
     background: var(--accent);
@@ -450,6 +472,7 @@ dialog.showHelp .modify_help {
     font-weight: bold;
 }
 .listTab:focus-visible,
+.listAdd:focus-visible,
 .tagFilter:focus-visible,
 .tagManage:focus-visible,
 .menuItem:focus-visible {
@@ -915,6 +938,9 @@ svg.icon {
 	.modify_line {
 		grid-template-columns: minmax(0, 1fr);
 		margin-bottom: 8px;
+	}
+	.list_move_delete_line .modify_field {
+		grid-column: 1;
 	}
 	.modify_line:has(textarea) .modify_desc {
 		padding-top: 0;

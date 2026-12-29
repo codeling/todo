@@ -186,7 +186,10 @@ function transferLists($db, $from, $to) {
     }
     $db->begin_transaction();
     try {
-        $lists = query($db, "UPDATE list SET user_id=? WHERE user_id=?", array($to['id'], $from['id']))->affected_rows;
+        // (after the lists of TO, in their order: the tabs of TO stay first)
+        $last = rows($db, "SELECT COALESCE(MAX(position), -1) AS p FROM list WHERE user_id=?", array($to['id']))[0]['p'];
+        $lists = query($db, "UPDATE list SET user_id=?, position=position+?+1 WHERE user_id=?",
+            array($to['id'], (int)$last, $from['id']))->affected_rows;
         // the tags go with the entries: a tag of FROM whose name TO has as well is merged into the tag of TO (like
         // merge-tag.php: an entry which has both keeps one)
         $pairs = rows($db, "SELECT f.id AS from_id, t.id AS to_id FROM tags f JOIN tags t ON t.user_id=? AND t.name=f.name ".

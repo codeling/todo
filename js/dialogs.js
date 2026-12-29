@@ -1,4 +1,4 @@
-// The dialogs: an entry, a tag, and the log.
+// The dialogs: an entry, a tag, and the log (the dialog of a list is in lists.js).
 import { state } from './state.js';
 import { notify } from './toast.js';
 import { findItem, ItemSort, getTodoWithTag, dueSection } from './items.js';
@@ -98,7 +98,7 @@ export function keepSuggestionsInDialog(tagify) {
 }
 
 
-function openDialog(selector) {
+export function openDialog(selector) {
     var dialog = $(selector)[0];
     if (!dialog.open) {
         dialog.showModal();

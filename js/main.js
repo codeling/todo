@@ -14,6 +14,7 @@ import { enter, emptyTrash, storeItem, doToday, reactivate, setTrashed } from '.
 import { toggleTagFilter, toggleTagBarExpanded, updateTagBarOverflow, updateEnterDueLabel, toggleTodayOnly, setEnterFixed, enterFixedPressed } from './render.js';
 import { reload, refresh, reloadTagList } from './load.js';
 import { setupDialogs, keepSuggestionsInDialog, showLogDialog, showTagsDialog, toggleRecurrenceAnchor, openTagDialog, tagDialogAction } from './dialogs.js';
+import { openNewListDialog, openEditListDialog, saveList, deleteList, moveList, moveAllEntries } from './lists.js';
 
 // The one way to reach the state of the page from outside the modules: the UI tests
 // (tests/ui.test.js) read it, and it helps to look at the page in the browser console.
@@ -125,7 +126,7 @@ $('#modify_recurrenceMode').on('change', function(e) {
 setupAjax();
 
 // no inline event handlers, they are blocked by the Content-Security-Policy
-$('#inputform, #modifyform').on('submit', function(e) {
+$('#inputform, #modifyform, #listform').on('submit', function(e) {
     e.preventDefault();
 });
 $('#enter_save').on('click', enter);
@@ -148,6 +149,21 @@ $('#main_menu .menuItem').on('click', function() {
 $('#emptyTrash').on('click', emptyTrash);
 $('#showLog').on('click', showLogDialog);
 $('#manageTags').on('click', showTagsDialog);
+// the lists: a new one (the menu, and the tab at the end of the tabs, which renderLists() makes), the current one
+$('#newList').on('click', openNewListDialog);
+$('#lists').on('click', '#newListTab', openNewListDialog);
+$('#editList').on('click', openEditListDialog);
+$('#list_save').on('click', saveList);
+$('#list_name').on('keydown', function(e) {
+    if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        saveList();
+    }
+});
+$('#list_delete').on('click', deleteList);
+$('#list_move_entries').on('click', moveAllEntries);
+$('#list_move_earlier').on('click', function() { moveList(-1); });
+$('#list_move_later').on('click', function() { moveList(1); });
 
 // the completed entries of the last days are loaded, more days on request (the menu); "less" only while there are more
 function loadCompletedAge(change) {
