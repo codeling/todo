@@ -181,6 +181,49 @@ final class OidcTest extends TestCase
 		$this->assertLoginFails('no ID token');
 	}
 
+	public function testAcceptedAlgorithms(): void
+	{
+		$this->provider->addKey('ec384', 'P-384');
+		$this->provider->addKey('ed', 'Ed25519');
+		[$client, $pending, $query] = $this->startLogin();
+		$this->assertSame('RS256', $client->handleCallback($query, $pending)['algorithm'], 'the algorithm of the ID token');
+		$this->provider->alg = 'ES384';
+		$this->provider->kid = 'ec384';
+		[$client, $pending, $query] = $this->startLogin(['algorithms' => ['ES384', 'RS256']]);
+		$this->assertSame('ES384', $client->handleCallback($query, $pending)['algorithm']);
+		// an algorithm which the client does not accept, even with a valid signature and a key of the provider
+		$this->provider->alg = 'EdDSA';
+		$this->provider->kid = 'ed';
+		$this->assertLoginFails("algorithm not accepted: 'EdDSA' (accepted: ES384, RS256)", null, ['algorithms' => ['ES384', 'RS256']]);
+	}
+
+	public function testUnsupportedAlgorithmsAreAnError(): void
+	{
+		foreach ([[], ['RS256', 'PS256'], ['rs256'], 'RS256', ['HS256'], ['none']] as $algorithms) {
+			try {
+				$this->client(['algorithms' => $algorithms]);
+				$this->fail('accepted: ' . var_export($algorithms, true));
+			} catch (\InvalidArgumentException $e) {
+				$this->assertStringContainsString('algorithms', $e->getMessage());
+			}
+		}
+		$this->expectExceptionMessage('unsupported algorithms PS256 (supported: RS256, RS384, RS512, ES256, ES384, ES512, EdDSA)');
+		$this->client(['algorithms' => ['RS256', 'PS256']]);
+	}
+
+	public function testProviderWithoutAnAcceptedAlgorithm(): void
+	{
+		$this->provider->discovery['id_token_signing_alg_values_supported'] = ['RS256', 'PS256'];
+		$this->client(['algorithms' => ['RS256']])->authorizationRequest();
+		try {
+			$this->client(['algorithms' => ['ES384']])->authorizationRequest();
+			$this->fail('login started');
+		} catch (OidcException $e) {
+			// before the user is sent to the provider
+			$this->assertSame('discovery: the provider signs ID tokens with RS256, PS256, none of the accepted algorithms ES384', $e->getMessage());
+		}
+	}
+
 	public function testRotatedKeysAreFetchedAgain(): void
 	{
 		$dir = sys_get_temp_dir() . '/webauth-oidc-test-' . bin2hex(random_bytes(4));
