@@ -15,6 +15,7 @@ import { toggleTagFilter, toggleTagBarExpanded, updateTagBarOverflow, updateEnte
 import { reload, refresh, reloadTagList } from './load.js';
 import { setupDialogs, keepSuggestionsInDialog, showLogDialog, showTagsDialog, toggleRecurrenceAnchor, openTagDialog, tagDialogAction } from './dialogs.js';
 import { openNewListDialog, openEditListDialog, saveList, deleteList, moveList, moveAllEntries } from './lists.js';
+import { openShareDialog, leaveCurrentList, setupShareDialog } from './sharing.js';
 
 // The one way to reach the state of the page from outside the modules: the UI tests
 // (tests/ui.test.js) read it, and it helps to look at the page in the browser console.
@@ -153,6 +154,9 @@ $('#manageTags').on('click', showTagsDialog);
 $('#newList').on('click', openNewListDialog);
 $('#lists').on('click', '#newListTab', openNewListDialog);
 $('#editList').on('click', openEditListDialog);
+$('#shareList, #listMembers').on('click', openShareDialog);
+$('#leaveList').on('click', leaveCurrentList);
+setupShareDialog();
 $('#list_save').on('click', saveList);
 $('#list_name').on('keydown', function(e) {
     if (e.key === 'Enter' && !e.isComposing) {

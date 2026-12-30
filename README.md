@@ -23,7 +23,11 @@ Sharing: a list can be shared with other users (by their e-mail address; someone
 invited, and gets the list at the first login with that address, if the provider has verified it) and with groups
 of the provider which `$oidc_shareable_groups` allows. Each member has a role: *viewer* (reads the list), *editor*
 (also enters, edits, completes and trashes entries), *manager* (also renames the list, empties its trash and shares
-it); the owner also deletes it. Members use the tags of the list's owner. Shared lists appear after the own ones.
+it); the owner also deletes it. Members use the tags of the list's owner. "Share list" in the menu shows the
+members and adds, changes and removes them (for viewers and editors it is "Members"); "Leave list" removes a list
+which someone shared with you. Shared lists appear after the own ones, with the name of their owner; an own list
+which is shared shows the icon of sharing. A viewer sees the entries, but has no line to enter one, no checkboxes,
+and the dialog of an entry only shows it.
 
 Tags can be typed in front of the text in the line to enter an entry: `home, errands: buy milk`. The tags are the
 text before the first colon, if a space follows it, so a URL (`https://...`) or a time (`10:30`) is no tag, and

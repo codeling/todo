@@ -49,6 +49,9 @@ $userName = $user['name'] !== '' ? $user['name'] : (string)$user['email'];
               <button type="button" id="loadLessCompleted" class="menuItem" disabled><?php echo(iconSvg("show-less"));?><?php echo(TodoLang::_("LOAD_LESS_COMPLETED"));?></button>
               <button type="button" id="newList" class="menuItem"><?php echo(iconSvg("add"));?><?php echo(TodoLang::_("NEW_LIST"));?></button>
               <button type="button" id="editList" class="menuItem"><?php echo(iconSvg("edit"));?><?php echo(TodoLang::_("EDIT_LIST"));?></button>
+              <button type="button" id="shareList" class="menuItem"><?php echo(iconSvg("share"));?><?php echo(TodoLang::_("SHARE_LIST"));?></button>
+              <button type="button" id="listMembers" class="menuItem" hidden><?php echo(iconSvg("share"));?><?php echo(TodoLang::_("LIST_MEMBERS"));?></button>
+              <button type="button" id="leaveList" class="menuItem" hidden><?php echo(iconSvg("back"));?><?php echo(TodoLang::_("LEAVE_LIST"));?></button>
               <button type="button" id="manageTags" class="menuItem"><?php echo(iconSvg("tag"));?><?php echo(TodoLang::_("MANAGE_TAGS"));?></button>
               <a href="statistics.php" id="statisticsLink" class="menuItem"><?php echo(iconSvg("chart"));?><?php echo(TodoLang::_("SHOW_STATISTICS"));?></a>
               <button type="button" id="showLog" class="menuItem"><?php echo(iconSvg("note"));?><?php echo(TodoLang::_("SHOW_LOG"));?></button>
@@ -162,19 +165,51 @@ $userName = $user['name'] !== '' ? $user['name'] : (string)$user['email'];
             <select id="list_move_target" name="list_move_target"></select>
             <?php echo(dialogButtonHtml("list_move_entries", "", TodoLang::_("LIST_MOVE_ENTRIES_BUTTON"))); ?>
           <?php echo(formLineEndHtml("list_move_target"));?>
-          <div class="modify_line list_move_delete_line"><div class="modify_field">
+          <div class="modify_line list_move_delete_line list_owner_only"><div class="modify_field">
             <label class="checkLabel"><input type="checkbox" id="list_move_delete" name="list_move_delete" /><?php echo(htmlspecialchars(TodoLang::_("LIST_MOVE_AND_DELETE")));?></label>
           </div></div>
           </div>
         </form>
-        <div class="dialog_actions list_edit_only">
+        <div class="dialog_actions list_edit_only list_owner_only">
           <?php echo(dialogButtonHtml("list_move_earlier", "", TodoLang::_("LIST_MOVE_EARLIER"))); ?>
           <?php echo(dialogButtonHtml("list_move_later", "", TodoLang::_("LIST_MOVE_LATER"))); ?>
         </div>
       </div>
       <div class="dialog_footer">
-        <?php echo(dialogButtonHtml("list_delete", "danger dialog_footer_start list_edit_only", TodoLang::_("DELETE"), "delete")); ?>
+        <?php echo(dialogButtonHtml("list_delete", "danger dialog_footer_start list_edit_only list_owner_only", TodoLang::_("DELETE"), "delete")); ?>
         <?php echo(dialogCancelButtonHtml().dialogButtonHtml("list_save", "primary", TodoLang::_("SAVE"), "check")); ?>
+      </div>
+    </dialog>
+    <!-- who shares the list which is shown, and (for its managers and its owner) sharing it (js/sharing.js) -->
+    <dialog id="share_dialog" aria-labelledby="share_dialog_title">
+      <?php echo(dialogHeaderHtml("share_dialog_title", TodoLang::_("SHARE_LIST"))); ?>
+      <div class="dialog_body" tabindex="-1" autofocus>
+        <p id="share_owner" class="share_owner"></p>
+        <ul id="share_members" class="share_members"></ul>
+        <form id="share_form" class="share_manage_only">
+          <?php echo(formLineStartHtml("share_email", TodoLang::_("SHARE_WITH_USER"), "SHARE_WITH_USER_HELP"));?>
+            <input type="email" id="share_email" name="share_email" maxlength="320" autocomplete="off" enterkeyhint="done" placeholder="<?php echo(htmlspecialchars(TodoLang::_("SHARE_EMAIL_PLACEHOLDER")));?>" />
+          <?php echo(formLineEndHtml("share_email"));?>
+          <div id="share_group_line">
+          <?php echo(formLineStartHtml("share_group", TodoLang::_("SHARE_WITH_GROUP"), "SHARE_WITH_GROUP_HELP"));?>
+            <input type="text" id="share_group" name="share_group" maxlength="255" autocomplete="off" enterkeyhint="done" list="share_groups" placeholder="<?php echo(htmlspecialchars(TodoLang::_("SHARE_GROUP_PLACEHOLDER")));?>" />
+            <datalist id="share_groups"></datalist>
+          <?php echo(formLineEndHtml("share_group"));?>
+          </div>
+          <?php echo(formLineStartHtml("share_role", TodoLang::_("SHARE_ROLE")));?>
+            <select id="share_role" name="share_role">
+              <option value="viewer"><?php echo(htmlspecialchars(TodoLang::_("ROLE_VIEWER")));?></option>
+              <option value="editor" selected><?php echo(htmlspecialchars(TodoLang::_("ROLE_EDITOR")));?></option>
+              <option value="manager"><?php echo(htmlspecialchars(TodoLang::_("ROLE_MANAGER")));?></option>
+            </select>
+            <?php echo(dialogButtonHtml("share_add", "primary", TodoLang::_("SHARE_ADD"), "add")); ?>
+          <?php echo(formLineEndHtml("share_role"));?>
+        </form>
+        <p class="share_roles_help"><?php echo(htmlspecialchars(TodoLang::_("SHARE_ROLES_HELP")));?></p>
+      </div>
+      <div class="dialog_footer">
+        <?php echo(dialogButtonHtml("share_leave", "danger dialog_footer_start", TodoLang::_("LEAVE_LIST"), "back")); ?>
+        <button type="button" class="dialogButton" data-dialog-close><?php echo(htmlspecialchars(TodoLang::_("CLOSE")));?></button>
       </div>
     </dialog>
     <dialog id="tag_dialog" aria-labelledby="tag_dialog_title">

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { BASE, USERS, sql, sqlRows, resetDb, oidcControl, session, authFetch, post, get, assertOk, assertError, createdId } = require('./lib');
+const { BASE, USERS, sql, sqlRows, sqlEventually, resetDb, oidcControl, session, authFetch, post, get, assertOk, assertError, createdId } = require('./lib');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
@@ -175,6 +175,25 @@ test('list-share: users by e-mail address, invitations, groups, and the role of 
     assertError(await shareWith('user', 'twice@example.org', 'viewer'), 409, 'Several users have this e-mail address: ask an administrator.');
 });
 
+test('list-share with the id of a member changes its role', async () => {
+    share('viewer');
+    share('viewer', { group: 'family' });
+    const groupId = Number(sql("SELECT id FROM oidc_groups WHERE name='family'").trim());
+    const change = (type, id, role, sess = alice) => post('list-share.php', { list_id: 1, type, id, role }, sess);
+    assertOk(await change('user', USERS.bob, 'manager'), { type: 'user' });
+    assertOk(await change('group', groupId, 'editor'), { type: 'group' });
+    assert.deepEqual(sqlRows('SELECT COALESCE(user_id, 0), role FROM list_share ORDER BY id'), [['2', '3'], ['0', '2']]);
+    const notFound = 'This list is not shared with them (any more)!';
+    assertError(await change('user', USERS.carol, 'viewer'), 409, notFound, 'not a member: no share is made by id');
+    assertError(await change('group', groupId + 1, 'viewer'), 409, notFound);
+    assertError(await change('invite', 1, 'viewer'), 422, /Invalid/);
+    assertError(await change('user', 'x', 'viewer'), 422, /Invalid/);
+    assertError(await change('user', USERS.bob, 'owner'), 422, 'Invalid role (viewer, editor or manager)!');
+    assertError(await change('user', USERS.bob, 'viewer', bob), 422, 'You cannot change your own role!');
+    assertOk(await change('group', groupId, 'viewer', bob), { type: 'group' });
+    assert.equal(sql('SELECT COUNT(*) FROM list_share').trim(), '2');
+});
+
 test('a list has at most 200 shares and invitations; their roles can still be changed', async () => {
     sql("INSERT INTO list_invite (list_id, email, role, created_at) SELECT 1, CONCAT('u', seq, '@example.org'), 1, UTC_TIMESTAMP() FROM " +
         "(SELECT a.d + 10 * b.d + 100 * c.d AS seq FROM (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION " +
@@ -253,6 +272,7 @@ test('query-list-shares: owner, members, invitations, and the shareable groups o
     sql("INSERT INTO list_invite (list_id, email, role, created_at) VALUES (1, 'dave@example.org', 2, UTC_TIMESTAMP())");
     const groupId = Number(sql("SELECT id FROM oidc_groups WHERE name='team-b'").trim());
     assert.deepEqual((await get('query-list-shares.php?list_id=1', sess)).json, {
+        me: 2,
         role: 'manager',
         owner: { id: 1, name: 'Alice', email: 'alice@example.org' },
         members: [
@@ -333,4 +353,198 @@ test('scripts/users.php transfer-lists: a share of the new owner with the lists 
     execFileSync('php', [path.join(__dirname, '..', 'scripts', 'users.php'), 'transfer-lists', '1', '2'], { encoding: 'utf8' });
     assert.deepEqual(sqlRows('SELECT list_id, user_id FROM list_share'), [['1', String(USERS.carol)]]);
     assert.deepEqual(sqlRows('SELECT email FROM list_invite'), [['dave@example.org']]);
+});
+
+// ---- the page, in the browser ----
+
+test.describe('in the browser', () => {
+    const { chromium } = require('playwright');
+    let browser;
+    test.before(async () => {
+        browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+    });
+    test.after(() => browser.close());
+
+    // the page of the user, logged in through the provider (tests/oidc-mock.js), with list 1 shown
+    async function openPage(user, { listId = 1, width = 1000 } = {}) {
+        const context = await browser.newContext({ viewport: { width, height: 760 } });
+        const page = await context.newPage();
+        page.errors = [];
+        page.confirms = [];
+        page.on('console', (m) => { if (m.type() === 'error') page.errors.push(m.text()); });
+        page.on('pageerror', (e) => page.errors.push('pageerror: ' + e.message));
+        page.on('dialog', (d) => { page.confirms.push(d.message()); return d.accept(); });
+        await page.goto(BASE + '/login.php?login_hint=' + user);
+        await page.waitForFunction(() => typeof todoApp !== 'undefined' && Array.isArray(todoApp.state.lists) && Array.isArray(todoApp.state.itemList));
+        if (listId !== null) {
+            await page.click(`#lists .listTab[data-list-id="${listId}"]`);
+            await page.waitForFunction((id) => todoApp.state.reloadData.list_id == id && document.querySelector('#todoList > li'), listId);
+        }
+        await page.waitForTimeout(200);
+        return page;
+    }
+    async function menu(page, item) {
+        await page.click('#menu_button');
+        await page.waitForSelector('#main_menu:popover-open');
+        await page.click(item);
+    }
+    const visible = (page, selectors) => Promise.all(selectors.map((s) => page.locator(s).isVisible()));
+    const menuItems = async (page) => {
+        await page.click('#menu_button');
+        await page.waitForSelector('#main_menu:popover-open');
+        const items = await page.locator('#main_menu .menuItem:visible').evaluateAll((e) => e.map((i) => i.id));
+        await page.keyboard.press('Escape');
+        return items;
+    };
+    const tabs = (page) => page.locator('#lists .listTab').evaluateAll((t) => t.map((e) =>
+        [e.getAttribute('data-list-id'), e.querySelector('.listOwner') ? e.querySelector('.listOwner').textContent : null,
+            e.querySelector('.icon-share') !== null]));
+
+    test('a viewer reads the list: no line to enter, no checkboxes, the dialog of an entry shows it only', async () => {
+        seed();
+        share('viewer');
+        sql("INSERT INTO todo (id, creationDate, description, startDate, list_id) VALUES (22, UTC_TIMESTAMP(), 'bob 2', UTC_DATE(), 2); " +
+            "INSERT INTO tags (id, user_id, name) VALUES (7, 2, 'garden'); INSERT INTO todo_tags VALUES (21, 7)");
+        const page = await openPage('bob');
+        assert.deepEqual(await tabs(page), [['2', null, false], ['1', 'Alice', false]]);
+        assert.equal(await page.locator('#lists .listTab[data-list-id="1"]').getAttribute('title'), 'Shared by Alice; your role: Viewer');
+        assert.deepEqual(await visible(page, ['#inputform', '#completed11', '#trash11']), [false, true, false]);
+        assert.equal(await page.locator('#completed11').isDisabled(), true);
+        assert.deepEqual(await menuItems(page), ['loadMoreCompleted', 'loadLessCompleted', 'newList', 'listMembers', 'leaveList',
+            'statisticsLink', 'showLog', 'logout']);
+        await page.click('#open11');
+        await page.waitForSelector('#modify_dialog[open]');
+        assert.equal(await page.locator('#modify_todo').isDisabled(), true);
+        assert.deepEqual(await visible(page, ['#modify_save', '#modify_trash']), [false, false]);
+        assert.equal(await page.locator('#modify_dialog .dialog_footer [data-dialog-close]').textContent(), 'Close');
+        assert.equal(await page.locator('#modify_dialog .tagify__input').getAttribute('contenteditable'), 'false');
+        await page.keyboard.press('Escape');
+        // the members, without the controls of a manager
+        await menu(page, '#listMembers');
+        await page.waitForSelector('#share_dialog[open] .share_member');
+        assert.equal(await page.locator('#share_dialog_title').textContent(), 'Members of "Work"');
+        assert.equal(await page.locator('#share_owner').textContent(), 'Owner: Alice');
+        assert.deepEqual(await page.locator('.share_member').evaluateAll((l) => l.map((e) => e.textContent)),
+            ['Bobbob@example.org (you)Viewer', 'carol@example.orgViewer']);
+        assert.deepEqual(await visible(page, ['#share_form', '.share_member_role', '.share_remove', '#share_leave']), [false, false, false, true]);
+        // the own list again: everything is there
+        await page.keyboard.press('Escape');
+        await page.click('#lists .listTab[data-list-id="2"]');
+        await page.waitForFunction(() => document.querySelector('#todo21'));
+        assert.deepEqual(await visible(page, ['#inputform', '#trash21']), [true, true]);
+        assert.equal(await page.locator('#completed21').isDisabled(), false);
+        // the dialog of an own entry: everything can be changed again, the tags suggest the own ones
+        await page.click('#open22');
+        await page.waitForSelector('#modify_dialog[open]');
+        assert.deepEqual(await visible(page, ['#modify_save', '#modify_trash']), [true, true]);
+        assert.equal(await page.locator('#modify_todo').isDisabled(), false);
+        await page.click('#modify_dialog .tagify__input');
+        await page.keyboard.type('gar');
+        await page.locator('.tagify__dropdown:visible').first().waitFor();
+        assert.deepEqual(page.errors, []);
+    });
+
+    test('the owner shares in the dialog: a user, a role, a group, an invitation, removing one', async () => {
+        seed();
+        const page = await openPage('alice');
+        await menu(page, '#shareList');
+        await page.waitForSelector('#share_dialog[open] .share_member');
+        assert.equal(await page.locator('#share_dialog_title').textContent(), 'Share "Work"');
+        assert.equal(await page.locator('#share_leave').isVisible(), false);
+        const members = () => page.locator('.share_member .share_name').allTextContents();
+        await page.fill('#share_email', 'bob@example.org');
+        await page.selectOption('#share_role', 'viewer');
+        await page.click('#share_add');
+        await page.waitForFunction(() => document.querySelectorAll('.share_member').length === 2);
+        assert.deepEqual(await members(), ['Bob', 'carol@example.org']);
+        assert.equal(await page.inputValue('#share_email'), '');
+        assert.deepEqual(sqlRows('SELECT user_id, role FROM list_share ORDER BY user_id'), [['2', '1'], ['3', '1']]);
+        // the role of bob
+        await page.locator('.share_member').first().locator('.share_member_role').selectOption('editor');
+        await page.waitForFunction(() => document.querySelector('.share_member .share_member_role').value === 'editor' &&
+            document.querySelector('#share_dialog .dialog_toasts').textContent.includes('Bob is now: Editor.'));
+        assert.deepEqual(sqlRows('SELECT role FROM list_share WHERE user_id=2'), [['2']]);
+        // a group (the suggestions are the user's shareable groups; tests/config.test.php), with Enter
+        await page.fill('#share_group', 'family');
+        await page.press('#share_group', 'Enter');
+        await page.waitForFunction(() => [...document.querySelectorAll('.share_name')].some((e) => e.textContent === 'family'));
+        // an invitation
+        await page.fill('#share_email', 'dave@example.org');
+        await page.click('#share_add');
+        await page.waitForFunction(() => document.querySelector('#share_dialog .dialog_toasts').textContent.includes('Nobody has logged in with dave@example.org yet'));
+        await page.waitForFunction(() => [...document.querySelectorAll('.share_detail')].some((e) => e.textContent.startsWith('Invited')));
+        // the owner cannot be added: the message of the server
+        await page.fill('#share_email', 'alice@example.org');
+        await page.click('#share_add');
+        await page.waitForFunction(() => document.querySelector('#share_dialog .dialog_toasts').textContent.includes('This user owns the list!'));
+        // carol removed, after the question
+        await page.locator('.share_member', { hasText: 'carol@example.org' }).locator('.share_remove').click();
+        await page.waitForFunction(() => ![...document.querySelectorAll('.share_name')].some((e) => e.textContent === 'carol@example.org'));
+        assert.deepEqual(page.confirms, ['Remove carol@example.org from this list? They will no longer see it.']);
+        // (the role chosen for bob stays chosen for the next ones)
+        assert.deepEqual(sqlRows('SELECT user_id, group_id IS NOT NULL, role FROM list_share ORDER BY id'), [['2', '0', '2'], [null, '1', '1']]);
+        assert.deepEqual(sqlRows('SELECT email, role FROM list_invite'), [['dave@example.org', '1']]);
+        // the tab of the list shows that it is shared
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await tabs(page), [['0', null, false], ['1', null, true]]);
+        assert.equal(page.errors.length, 1, page.errors.join('\n'));
+        assert.match(page.errors[0], /422/);
+    });
+
+    test('a member leaves the list: the tab is gone, the own list is shown', async () => {
+        seed();
+        share('editor');
+        const page = await openPage('bob');
+        // an editor enters entries, but does not empty the trash or edit the list
+        assert.deepEqual(await visible(page, ['#inputform', '#trash11']), [true, true]);
+        assert.deepEqual(await menuItems(page), ['loadMoreCompleted', 'loadLessCompleted', 'newList', 'listMembers', 'leaveList',
+            'statisticsLink', 'showLog', 'logout']);
+        await menu(page, '#leaveList');
+        await page.waitForFunction(() => todoApp.state.reloadData.list_id == 2 && document.querySelector('#todo21'));
+        assert.deepEqual(page.confirms, ['Leave the list "Work" of Alice? You will no longer see it, unless Alice shares it with you again.']);
+        assert.deepEqual(await tabs(page), [['2', null, false]]);
+        assert.deepEqual(sqlRows('SELECT user_id FROM list_share'), [[String(USERS.carol)]]);
+        assert.deepEqual(page.errors, []);
+    });
+
+    test('a manager renames the list and moves its entries, but neither deletes it nor moves its tab', async () => {
+        seed();
+        share('manager');
+        // alice's list 0 is shared with bob as viewer: no target for entries
+        share('viewer', { listId: 0 });
+        const page = await openPage('bob');
+        assert.deepEqual(await menuItems(page), ['emptyTrash', 'loadMoreCompleted', 'loadLessCompleted', 'newList', 'editList', 'shareList',
+            'leaveList', 'statisticsLink', 'showLog', 'logout']);
+        await menu(page, '#editList');
+        await page.waitForSelector('#list_dialog[open]');
+        await page.waitForFunction(() => document.querySelector('#list_entries').value !== '…');
+        assert.deepEqual(await visible(page, ['#list_name', '#list_move_target', '#list_move_delete', '#list_move_earlier', '#list_delete']),
+            [true, true, false, false, false]);
+        assert.deepEqual(await page.locator('#list_move_target option').allTextContents(), ['Other']);
+        await page.fill('#list_name', 'Shared work');
+        await page.click('#list_save');
+        await page.waitForFunction(() => document.querySelector('#lists .listTab[data-list-id="1"]').textContent.startsWith('Shared work'));
+        assert.equal(sql('SELECT name FROM list WHERE id=1').trim(), 'Shared work');
+        // the entries of a list the user may not change cannot be moved to it, in the dialog of an entry
+        await page.click('#open11');
+        await page.waitForSelector('#modify_dialog[open]');
+        assert.deepEqual(await page.locator('#modify_list option').evaluateAll((o) => o.map((e) => [e.textContent, e.disabled])),
+            [['Other', false], ['Main', true], ['Shared work', false]]);
+        assert.deepEqual(page.errors, []);
+    });
+
+    test('the owner moves own tabs; the shared lists stay after them', async () => {
+        sql("INSERT INTO todo (id, creationDate, description, startDate, list_id) VALUES (11, UTC_TIMESTAMP(), 'x', UTC_DATE(), 1)");
+        sql(`INSERT INTO list_share (list_id, user_id, role, created_at) VALUES (2, ${USERS.alice}, 2, UTC_TIMESTAMP())`);
+        const page = await openPage('alice');
+        assert.deepEqual(await tabs(page), [['0', null, false], ['1', null, false], ['2', 'Bob', false]]);
+        await menu(page, '#editList');
+        await page.waitForSelector('#list_dialog[open]');
+        assert.equal(await page.locator('#list_move_later').isDisabled(), true, 'the last own list');
+        await page.click('#list_move_earlier');
+        await page.waitForFunction(() => document.querySelector('#lists .listTab').getAttribute('data-list-id') === '1');
+        await sqlEventually('SELECT id, position FROM list WHERE user_id=1 ORDER BY id', [['0', '1'], ['1', '0']]);
+        assert.deepEqual(await tabs(page), [['1', null, false], ['0', null, false], ['2', 'Bob', false]]);
+        assert.deepEqual(page.errors, []);
+    });
 });

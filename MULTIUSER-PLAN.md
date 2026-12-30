@@ -103,8 +103,15 @@ Most are vendor or review pages, not usage statistics: they show what is common,
        read first and passed as values: as a subquery, MySQL 8 read the whole table once shares were part of it
        (MariaDB did not); the yearly charts force the index of `list_id`. `tests/performance.test.js` checks it
        with shared lists.
-  2. The sharing UI (planned): the share dialog, leaving a list, the owner on the tabs of shared lists, and a
-     read-only view for viewers.
+  2. The sharing UI: "Share list" (managers, owner) / "Members" (others) and "Leave list" in the menu, the dialog
+     of sharing (`js/sharing.js`: members with their roles, adding a user by e-mail address or a group, which the
+     user's shareable groups suggest, removing), the owner's name on the tabs of shared lists and the icon
+     `share` on own shared lists (added to codeling/webicons, with the four icons which todo had added to its copy
+     only), and what each role sees (`js/roles.js`): viewers have no line to enter, no checkboxes and a
+     read-only dialog of an entry; "Empty trash" and "Edit list" are for managers, the order of the tabs and
+     deleting for the owner, "Manage tags" for the owner (the tags are theirs). Entries can be moved only to
+     lists where the user is an editor. `list-share.php` also changes the role of a member by id (a user may
+     have no e-mail address).
   3. Freshness (planned): `list.revision` and polling.
 * Changes against the plan below, found while implementing:
   - No separate login cookie: the session cookie itself is `SameSite=Lax` (a `Strict` one is not sent with the
