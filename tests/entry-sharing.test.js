@@ -106,7 +106,7 @@ test('the shared view: entries shared with the user directly or through a group,
     // (an entry of his own list shared with him gives nothing more)
     shareEntry(21, 'viewer');
     const entries = await sharedView(bob);
-    assert.deepEqual(entries.map((t) => [t.id, t.todo, t.role, t.owner, t.tags]),
+    assert.deepEqual(entries.sort((a, b) => a.id - b.id).map((t) => [t.id, t.todo, t.role, t.owner, t.tags]),
         [[11, 'open', 'editor', 'Alice', ['work']], [12, 'weekly', 'viewer', 'Alice', []]]);
     assert.deepEqual((await get('query-tags.php?view=shared', bob)).json.map((t) => [t.name, t.tagCount]), [['work', 1]]);
     // completed ones by their age, like in a list
@@ -123,8 +123,9 @@ test('in a list: shared entries are marked, and an entry shared as editor with a
     shareList('viewer');
     shareEntry(11, 'editor');
     sql("INSERT INTO todo_invite (todo_id, email, role, created_at) VALUES (14, 'erin@example.org', 1, UTC_TIMESTAMP())");
+    // (in the order of their ids: the page orders them itself)
     const list = async (sess) => (await get('query-todos.php?list_id=1&age=10000&incomplete=true', sess)).json
-        .map((t) => [t.id, t.shared === true, t.role || null]);
+        .sort((a, b) => a.id - b.id).map((t) => [t.id, t.shared === true, t.role || null]);
     assert.deepEqual(await list(bob), [[11, true, 'editor'], [12, false, null], [13, false, null], [14, true, null]]);
     assert.deepEqual(await list(alice), [[11, true, null], [12, false, null], [13, false, null], [14, true, null]]);
     // which lets him change and complete it, not other entries
@@ -238,7 +239,7 @@ test('a due recurring entry shared as editor is reactivated by that user too, an
     assert.deepEqual(sqlRows(`SELECT list_id, completed FROM todo WHERE id=${copy}`), [['1', '0']]);
     assert.deepEqual(sqlRows(`SELECT user_id, role FROM todo_share WHERE todo_id=${copy}`), [['2', '2']]);
     assert.deepEqual(sqlRows(`SELECT email FROM todo_invite WHERE todo_id=${copy}`), [['dave@example.org']]);
-    assert.deepEqual((await sharedView(bob)).map((t) => t.id).sort(), [12, Number(copy)]);
+    assert.deepEqual((await sharedView(bob)).map((t) => t.id).sort((a, b) => a - b), [12, Number(copy)]);
 });
 
 test('the header of query-lists says when the entries shared with the user change, like query-todos of the shared view', async () => {
