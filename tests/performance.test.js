@@ -64,11 +64,14 @@ function rowsRead() {
 
 // a reading which no counters of earlier connections come in after: MySQL can add them a moment
 // after Threads_connected went down (on a slow CI runner the 500 rows of a query of the previous
-// test were once counted for the next request), so read until two readings in a row differ by
-// the overhead alone
+// test were counted for the next request), so read until two readings in a row differ by the
+// overhead alone, with a pause between them: readings right after each other were equal too while
+// the counters of the previous request were still to come
+const SETTLE_MS = 150;
 function settledRowsRead(overhead) {
     let last = rowsRead();
     for (let i = 0; i < 20; i++) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SETTLE_MS);
         const next = rowsRead();
         if (next - last === overhead) {
             return next;
