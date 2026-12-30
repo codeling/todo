@@ -5,7 +5,7 @@
 #   TODO_LANGUAGE (en-US), TODO_TRUST_FORWARDED_PROTO
 #   the login with OpenID Connect (see config.sample.php for each one):
 #   TODO_OIDC_ISSUER and TODO_OIDC_CLIENT_ID (needed), TODO_OIDC_CLIENT_SECRET, TODO_OIDC_SCOPES,
-#   TODO_OIDC_GROUPS_CLAIM, TODO_OIDC_ALLOWED_GROUPS, TODO_OIDC_ADMIN_GROUPS, TODO_OIDC_SHAREABLE_GROUPS, TODO_OIDC_REDIRECT_URI,
+#   TODO_OIDC_GROUPS_CLAIM, TODO_OIDC_ALLOWED_GROUPS, TODO_OIDC_ADMIN_GROUPS, TODO_OIDC_SHAREABLE_GROUPS, TODO_OIDC_ALGORITHMS, TODO_OIDC_REDIRECT_URI,
 #   TODO_OIDC_POST_LOGOUT_REDIRECT_URI, TODO_SESSION_MAX_AGE (seconds)
 # TODO_DB_PASSWORD and TODO_OIDC_CLIENT_SECRET can be replaced by TODO_DB_PASSWORD_FILE /
 # TODO_OIDC_CLIENT_SECRET_FILE (Docker / Podman secrets). A file which replaces the settings above:
@@ -64,7 +64,7 @@ else
             "oidc_client_secret_file" => "TODO_OIDC_CLIENT_SECRET_FILE",
             "oidc_scopes" => "TODO_OIDC_SCOPES", "oidc_groups_claim" => "TODO_OIDC_GROUPS_CLAIM",
             "oidc_allowed_groups" => "TODO_OIDC_ALLOWED_GROUPS", "oidc_admin_groups" => "TODO_OIDC_ADMIN_GROUPS",
-            "oidc_shareable_groups" => "TODO_OIDC_SHAREABLE_GROUPS",
+            "oidc_shareable_groups" => "TODO_OIDC_SHAREABLE_GROUPS", "oidc_algorithms" => "TODO_OIDC_ALGORITHMS",
             "oidc_redirect_uri" => "TODO_OIDC_REDIRECT_URI",
             "oidc_post_logout_redirect_uri" => "TODO_OIDC_POST_LOGOUT_REDIRECT_URI");
         foreach ($settings as $setting => $name) {

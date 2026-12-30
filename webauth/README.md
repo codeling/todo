@@ -170,6 +170,12 @@ $_SESSION['user'] = [$result['claims']['iss'], $result['claims']['sub']];
   (by the provider), and the ID token: signature with the keys of the provider's `jwks_uri`, `iss`, `aud`,
   `azp`, `exp`, `iat`, `nbf` (60 seconds of leeway) and `nonce`. "none", HMAC algorithms and keys which don't
   fit the algorithm are refused. The key set is fetched again once if a token names an unknown key (rotation).
+- The option `algorithms` limits the accepted algorithms of the ID token to some of `Jwt::ALGORITHMS` (RS256,
+  RS384, RS512, ES256, ES384, ES512, EdDSA; default: all), e.g. `['RS256', 'ES384']` to rule out a curve. An
+  unsupported name is an error of the constructor. If the provider's discovery document names the algorithms
+  it signs with (`id_token_signing_alg_values_supported`) and none of them is accepted, `authorizationRequest()`
+  fails before the user is sent there. The provider must sign the tokens *of this client* with an accepted
+  algorithm: many let you choose it per client. `handleCallback()` returns the one it used (`algorithm`).
 - With `handleCallback($_GET, $pending, true)`, the claims of the userinfo endpoint are added (those the
   ID token does not have), for providers which put `email` or `groups` only there.
 - **The session cookie must be `SameSite=Lax`**, not `Strict`: the provider sends the browser back from another

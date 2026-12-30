@@ -48,7 +48,8 @@ final class Oidc
 		// seconds a login may take (from the redirect to the provider until the callback)
 		'max_login_age' => 600,
 		'timeout' => 10,
-		// accept the ID token algorithms (see Jwt::ALGORITHMS)
+		// the algorithms of ID tokens which are accepted: all of Jwt::ALGORITHMS, or some of them (e.g. to rule
+		// out a curve); the provider must sign the tokens of this client with one of them
 		'algorithms' => Jwt::ALGORITHMS,
 		// allow http:// addresses of the provider: only for tests with a local fake provider
 		'allow_http' => false,
@@ -73,6 +74,16 @@ final class Oidc
 			}
 		}
 		$this->requireSecureUrl($this->options['issuer'], 'issuer');
+		$algorithms = $this->options['algorithms'];
+		if (!is_array($algorithms) || !array_is_list($algorithms) || $algorithms === []) {
+			throw new \InvalidArgumentException('Oidc: option algorithms must be a list of at least one of ' . implode(', ', Jwt::ALGORITHMS));
+		}
+		$unknown = array_diff(array_map(fn ($a) => is_string($a) ? $a : var_export($a, true), $algorithms), Jwt::ALGORITHMS);
+		if ($unknown !== []) {
+			// (a misspelled name would otherwise only show at the first login, as refused tokens)
+			throw new \InvalidArgumentException('Oidc: unsupported algorithms ' . implode(', ', $unknown) .
+				' (supported: ' . implode(', ', Jwt::ALGORITHMS) . ')');
+		}
 		$this->http = $http ?? [self::class, 'httpRequest'];
 	}
 
@@ -121,6 +132,13 @@ final class Oidc
 	public function authorizationRequest(array $parameters = []): array
 	{
 		$discovery = $this->discovery();
+		// a provider which names its algorithms and none of the accepted ones: the login could only fail after
+		// the user logged in at the provider
+		$offered = $discovery['id_token_signing_alg_values_supported'] ?? null;
+		if (is_array($offered) && $offered !== [] && array_intersect($offered, $this->options['algorithms']) === []) {
+			throw new OidcException('discovery: the provider signs ID tokens with ' . implode(', ', array_filter($offered, 'is_string')) .
+				', none of the accepted algorithms ' . implode(', ', $this->options['algorithms']));
+		}
 		$pending = [
 			'state' => self::randomToken(),
 			'nonce' => self::randomToken(),
@@ -153,7 +171,9 @@ final class Oidc
 	 * are added (those which the ID token does not have), e.g. for providers which only put "email" or
 	 * "groups" there.
 	 *
-	 * @return array{claims: array, id_token: string, access_token: ?string}
+	 * The result also names the algorithm which signed the ID token ("algorithm", e.g. "RS256").
+	 *
+	 * @return array{claims: array, id_token: string, access_token: ?string, algorithm: string}
 	 * @throws OidcException also if the provider reported an error (getProviderError() has its code,
 	 *                       e.g. "access_denied" if the user cancelled the login)
 	 */
@@ -194,7 +214,9 @@ final class Oidc
 			}
 			$claims += $info;
 		}
-		return ['claims' => $claims, 'id_token' => $tokens['id_token'], 'access_token' => $accessToken];
+		// (the algorithm which signed the ID token: for the log, or to see which ones a provider uses)
+		$algorithm = Jwt::decode($tokens['id_token'])['header']['alg'];
+		return ['claims' => $claims, 'id_token' => $tokens['id_token'], 'access_token' => $accessToken, 'algorithm' => $algorithm];
 	}
 
 	/**

@@ -26,10 +26,14 @@ function freePort() {
 
 async function startServer(dir, args = []) {
     const port = await freePort();
-    const proc = spawn('php', ['-S', '127.0.0.1:' + port, '-t', dir, ...args], { stdio: 'ignore' });
+    // (its output, with what the application logs: error_log() goes there)
+    const proc = spawn('php', ['-S', '127.0.0.1:' + port, '-t', dir, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let output = '';
+    proc.stderr.on('data', (chunk) => { output += chunk; });
     const base = 'http://127.0.0.1:' + port;
+    const log = () => output;
     for (let i = 0; i < 50; i++) {
-        try { await fetch(base + '/logged-out.php'); return { base, proc }; } catch (e) { /* not up yet */ }
+        try { await fetch(base + '/logged-out.php'); return { base, proc, log }; } catch (e) { /* not up yet */ }
         await new Promise((r) => setTimeout(r, 100));
     }
     proc.kill();
@@ -114,6 +118,22 @@ test('a client claiming TLS is not believed unless configured', async (t) => {
     const res = await fetch(srv.base + '/login.php', { headers: HTTPS, redirect: 'manual' });
     assert.equal(res.status, 403);
     assert.match(await res.text(), /only available over HTTPS/);
+});
+
+test('algorithms of $oidc_algorithms which are not supported, or not offered by the provider, stop the login', async (t) => {
+    // (the mock offers RS256 and ES384; nothing reaches the database before the provider's answer)
+    for (const [algorithms, log] of [['"PS256"', /unsupported algorithms PS256/], ['"rs256"', /unsupported algorithms rs256/],
+        ['"ES512, EdDSA"', /signs ID tokens with RS256, ES384, none of the accepted algorithms ES512, EdDSA/]]) {
+        const srv = await server(copyWith(t, `$oidc_algorithms = ${algorithms};\n`));
+        const res = await fetch(srv.base + '/login.php', { redirect: 'manual', headers: HTTPS });
+        assert.equal(res.status, 503, algorithms);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        assert.match(srv.log(), log);
+    }
+    const srv = await server(copyWith(t, '$oidc_algorithms = array("ES384");\n'));
+    const res = await fetch(srv.base + '/login.php', { redirect: 'manual', headers: HTTPS });
+    assert.equal(res.status, 302);
+    assert.match(res.headers.get('location'), /^http:\/\/127\.0\.0\.1:8001\/authorize\?/);
 });
 
 test('the HTTPS check can be switched off explicitly in config.php', async (t) => {

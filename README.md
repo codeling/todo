@@ -181,6 +181,43 @@ A login lasts `$session_max_age` (7 days); afterwards the browser is sent throug
 usually logs the user in without asking. A user who is disabled in the database (`users.disabled`) loses the
 login at the next request.
 
+### Signing algorithms
+
+The provider signs the ID token of each login; the application checks the signature with the provider's public
+keys (`jwks_uri`). It accepts RS256, RS384, RS512 (RSA), ES256, ES384, ES512 (the curves P-256, P-384, P-521) and
+EdDSA (Ed25519), never "none" or HMAC. `$oidc_algorithms` (`TODO_OIDC_ALGORITHMS`) limits that to some of them, e.g.
+to rule out an algorithm or a curve you no longer trust:
+
+```php
+$oidc_algorithms = "RS256";          // or array("RS256", "ES384")
+```
+
+The provider then has to sign the tokens *of this client* with one of them. To see what it uses now, look at the web server's error log: each login logs a line
+`todo: login of user 3 (ID token signed with RS256)`. With a list that does not contain it, the login fails and
+the log says `algorithm not accepted: 'ES256' (accepted: RS256)`; if the provider's discovery document lists
+none of the accepted algorithms at all, the login fails before the user is sent to the provider (`login.php`
+logs it). A name which is not supported (e.g. `PS256`, or a typo) makes every login fail with
+`unsupported algorithms ...` in the log. Change the provider first, check the log line, then set
+`$oidc_algorithms`: tokens are only checked at login, so sessions which exist stay valid either way.
+
+Most providers let you choose the algorithm per client (look for the client's "ID token signature algorithm");
+some also need a key of that algorithm.
+
+#### Pocket ID
+
+Pocket ID 3.0 and later let you choose the algorithm per client:
+
+1. **Settings → Administration → Clients →** the todo client; open the advanced settings ("Sign-out URLs,
+   consent, PAR and token lifetimes") and set **Signing algorithm**. Of its choices this application supports
+   `RS256`, `ES256` and `ES384`; `PS256` and the quantum-safe `ML-DSA-65` / `ML-DSA-87` are not supported, so
+   with one of them every login fails. Pocket ID itself advises against `ES256` (P-256). **Default** follows the
+   key of the instance, which is RS256 unless it was changed with `pocket-id key-rotate --alg ...`.
+2. Save, log in once, and check the log line (`ID token signed with ES384`, for instance).
+3. Set `$oidc_algorithms` (`TODO_OIDC_ALGORITHMS`) to that algorithm, e.g. `"ES384"`.
+
+Pocket ID publishes a key of each algorithm a client chose and lists all the algorithms it offers in its discovery
+document, so changing the client needs nothing else.
+
 ### Users
 
 There is no user management in the web interface yet; `scripts/users.php` does it on the command line (with the
@@ -292,6 +329,7 @@ docker run -d --name todo -p 127.0.0.1:8080:8080 \
 | `TODO_OIDC_SCOPES`, `TODO_OIDC_GROUPS_CLAIM` | scopes (separated by spaces), the claim with the groups | `openid profile email`, `groups` |
 | `TODO_OIDC_ALLOWED_GROUPS`, `TODO_OIDC_ADMIN_GROUPS` | who may log in, who is an administrator (groups separated by commas) | everyone, nobody |
 | `TODO_OIDC_SHAREABLE_GROUPS` | the groups lists may be shared with (`team-*` for a prefix) | none |
+| `TODO_OIDC_ALGORITHMS` | the accepted algorithms of ID tokens (see [Signing algorithms](#signing-algorithms)) | all supported |
 | `TODO_OIDC_REDIRECT_URI`, `TODO_OIDC_POST_LOGOUT_REDIRECT_URI` | the addresses registered at the provider, if they differ from the derived ones | derived from the request |
 | `TODO_SESSION_MAX_AGE` | seconds a login is valid | `604800` (7 days) |
 | `TODO_MIGRATE_LEGACY_OWNER` | for `scripts/migrate.php`: the owner of the old data (migration 018) | none |
