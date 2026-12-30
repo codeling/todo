@@ -15,7 +15,7 @@ import { toggleTagFilter, toggleTagBarExpanded, updateTagBarOverflow, updateEnte
 import { reload, refresh, reloadTagList, poll, startPolling } from './load.js';
 import { setupDialogs, keepSuggestionsInDialog, showLogDialog, showTagsDialog, toggleRecurrenceAnchor, openTagDialog, tagDialogAction } from './dialogs.js';
 import { openNewListDialog, openEditListDialog, saveList, deleteList, moveList, moveAllEntries } from './lists.js';
-import { openShareDialog, leaveCurrentList, setupShareDialog } from './sharing.js';
+import { openShareDialog, openEntryShareDialog, leaveCurrentList, setupShareDialog } from './sharing.js';
 
 // The one way to reach the state of the page from outside the modules: the UI tests
 // (tests/ui.test.js) read it, and it helps to look at the page in the browser console.
@@ -49,6 +49,10 @@ onEntryAction('#modify_dotoday', doToday);
 onEntryAction('#modify_reactivate', reactivate);
 onEntryAction('#modify_trash', function(id) { setTrashed(id, true); });
 onEntryAction('#modify_restore', function(id) { setTrashed(id, false); });
+// (over the dialog of the entry, which stays open)
+$('#modify_share').on('click', function() {
+    openEntryShareDialog(parseInt($('#modify_id').val()));
+});
 
 // the logout: the server ends the session and says where to go (the logout at the provider)
 $('#logout').on('click', function() {

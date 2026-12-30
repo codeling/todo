@@ -268,3 +268,174 @@ test('the header of query-lists says when the entries shared with the user chang
     assertOk(await post('complete.php', { id: 21, completed: 1, version: 1 }, bob), { version: 2 });
     assert.equal(await listsHeader(bob), before);
 });
+
+// ---- the page, in the browser ----
+
+test.describe('in the browser', () => {
+    const { chromium } = require('playwright');
+    let browser;
+    test.before(async () => {
+        browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+    });
+    test.after(() => browser.close());
+
+    // the page of the user, logged in through the provider (tests/oidc-mock.js), with the list (or view) shown
+    async function openPage(user, listId) {
+        const context = await browser.newContext({ viewport: { width: 1000, height: 760 } });
+        const page = await context.newPage();
+        page.errors = [];
+        page.confirms = [];
+        page.on('console', (m) => { if (m.type() === 'error') page.errors.push(m.text()); });
+        page.on('pageerror', (e) => page.errors.push('pageerror: ' + e.message));
+        page.on('dialog', (d) => { page.confirms.push(d.message()); return d.accept(); });
+        await page.goto(BASE + '/login.php?login_hint=' + user);
+        await page.waitForFunction(() => typeof todoApp !== 'undefined' && Array.isArray(todoApp.state.lists) && Array.isArray(todoApp.state.itemList));
+        await page.click(`#lists .listTab[data-list-id="${listId}"]`);
+        await page.waitForFunction((id) => todoApp.state.reloadData.list_id == id && document.querySelector('#todoList > li'), listId);
+        await page.waitForTimeout(200);
+        return page;
+    }
+    const visible = (page, selectors) => Promise.all(selectors.map((s) => page.locator(s).isVisible()));
+    const menuItems = async (page) => {
+        await page.click('#menu_button');
+        await page.waitForSelector('#main_menu:popover-open');
+        const items = await page.locator('#main_menu .menuItem:visible').evaluateAll((e) => e.map((i) => i.id));
+        await page.keyboard.press('Escape');
+        return items;
+    };
+    const tabIds = (page) => page.locator('#lists .listTab').evaluateAll((t) => t.map((e) => e.getAttribute('data-list-id')));
+    const poll = (page) => page.evaluate(() => new Promise((resolve) => todoApp.poll(true).always(() => setTimeout(resolve, 500))));
+    const openEntry = async (page, id) => {
+        await page.click('#open' + id);
+        await page.waitForSelector('#modify_dialog[open]');
+    };
+
+    test('the owner shares an entry in its dialog; the entry is marked, the roles are viewer and editor', async () => {
+        seed();
+        const page = await openPage('alice', 1);
+        assert.equal(await page.locator('#todo11 .todoShared').count(), 0);
+        await openEntry(page, 11);
+        assert.equal(await page.locator('#modify_share').textContent(), 'Share');
+        await page.click('#modify_share');
+        await page.waitForSelector('#share_dialog[open] .share_none');
+        assert.equal(await page.locator('#share_dialog_title').textContent(), 'Share "open"');
+        assert.deepEqual(await page.locator('#share_role option:not([hidden])').evaluateAll((o) => o.map((e) => e.value)), ['viewer', 'editor']);
+        assert.match(await page.locator('.share_roles_help').textContent(), /^Viewers read the entry\./);
+        await page.fill('#share_email', 'bob@example.org');
+        await page.click('#share_add');
+        await page.waitForFunction(() => document.querySelectorAll('.share_member').length === 1);
+        assert.deepEqual(await page.locator('.share_member .share_member_role option').evaluateAll((o) => o.map((e) => e.value)), ['viewer', 'editor']);
+        assert.deepEqual(sqlRows('SELECT todo_id, user_id, role FROM todo_share'), [['11', '2', '2']]);
+        // an invitation
+        await page.fill('#share_email', 'dave@example.org');
+        await page.click('#share_add');
+        await page.waitForFunction(() => [...document.querySelectorAll('.share_detail')].some((e) => e.textContent === 'Invited: gets the entry at the first login'));
+        // the entry in the table is marked; the dialog of the entry is still open below
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#modify_dialog[open]').count(), 1);
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#todo11 .todoShared').count(), 1);
+        // removing both: no longer marked
+        await openEntry(page, 11);
+        await page.click('#modify_share');
+        await page.waitForSelector('#share_dialog[open] .share_member');
+        for (const name of ['Bob', 'dave@example.org']) {
+            await page.locator('.share_member', { hasText: name }).locator('.share_remove').click();
+            await page.waitForFunction((n) => ![...document.querySelectorAll('.share_name')].some((e) => e.textContent === n), name);
+        }
+        assert.deepEqual(page.confirms, ['Remove Bob from this entry? They will no longer see it.',
+            'Remove dave@example.org from this entry? They will no longer see it.']);
+        await page.waitForFunction(() => !document.querySelector('#todo11 .todoShared'));
+        assert.deepEqual(page.errors, []);
+    });
+
+    test('"Shared with me": the tab, an editor completes and edits an entry, but neither moves nor deletes it', async () => {
+        seed();
+        shareEntry(11, 'editor');
+        shareEntry(14, 'viewer');
+        const page = await openPage('bob', 'shared');
+        assert.deepEqual(await tabIds(page), ['2', 'shared']);
+        assert.equal(await page.locator('#lists .listTab[data-list-id="shared"]').textContent(), 'Shared with me');
+        assert.deepEqual(await page.locator('#todoList .todoTitle').allTextContents(), ['open', 'other']);
+        assert.deepEqual(await page.locator('#todo11 .todoOwner').allTextContents(), ['Alice']);
+        assert.equal(await page.locator('#todo14 .todoOwner').getAttribute('title'), 'Shared by Alice; your role: Viewer');
+        assert.deepEqual(await visible(page, ['#inputform', '#trash11', '#trash14']), [false, false, false]);
+        assert.deepEqual(await Promise.all(['#completed11', '#completed14'].map((s) => page.locator(s).isDisabled())), [false, true]);
+        assert.deepEqual(await menuItems(page), ['loadMoreCompleted', 'loadLessCompleted', 'newList', 'statisticsLink', 'showLog', 'logout']);
+        // the tags are those of the shared entries (alice's)
+        assert.deepEqual(await page.evaluate(() => todoApp.state.tagList.map((t) => t.name)), ['work']);
+        // the editor changes the entry: it stays in its list, and in the view
+        await openEntry(page, 11);
+        assert.deepEqual(await visible(page, ['#modify_save', '#modify_trash', '#modify_list', '#modify_share']), [true, false, false, true]);
+        assert.equal(await page.locator('#modify_share').textContent(), 'Shared with');
+        await page.fill('#modify_todo', 'changed by bob');
+        await page.click('#modify_save');
+        await page.waitForFunction(() => !document.querySelector('#modify_dialog[open]'));
+        await page.waitForFunction(() => document.querySelector('#todo11 .todoTitle')?.textContent === 'changed by bob');
+        assert.deepEqual(sqlRows('SELECT description, list_id FROM todo WHERE id=11'), [['changed by bob', '1']]);
+        // and completes it
+        await page.click('#completed11');
+        await page.waitForFunction(() => todoApp.state.itemList.find((i) => i.id === 11).completed === 1);
+        assert.equal(sql('SELECT completed FROM todo WHERE id=11').trim(), '1');
+        // the viewer's entry: read only, "Shared with" without controls, but "Remove me"
+        await openEntry(page, 14);
+        assert.deepEqual(await visible(page, ['#modify_save', '#modify_trash', '#modify_share']), [false, false, true]);
+        await page.click('#modify_share');
+        await page.waitForSelector('#share_dialog[open] .share_member');
+        assert.equal(await page.locator('#share_dialog_title').textContent(), '"other" is shared with');
+        assert.deepEqual(await visible(page, ['#share_form', '.share_member_role', '.share_remove', '#share_leave']), [false, false, false, true]);
+        assert.equal(await page.locator('#share_leave').textContent(), 'Remove me');
+        await page.click('#share_leave');
+        await page.waitForFunction(() => !document.querySelector('dialog[open]') && !document.querySelector('#todo14'));
+        assert.deepEqual(page.confirms, ['Remove yourself from the entry "other" of Alice? You will no longer see it, unless it is shared with you again.']);
+        assert.deepEqual(sqlRows('SELECT todo_id FROM todo_share'), [['11']]);
+        assert.deepEqual(page.errors, []);
+    });
+
+    test('a viewer of the list edits the one entry shared with them as editor', async () => {
+        seed();
+        shareList('viewer');
+        shareEntry(11, 'editor');
+        const page = await openPage('bob', 1);
+        // (no tab "Shared with me": the entry is in a list which bob sees)
+        assert.deepEqual(await tabIds(page), ['2', '1']);
+        assert.deepEqual(await Promise.all(['#completed11', '#completed14'].map((s) => page.locator(s).isDisabled())), [false, true]);
+        assert.deepEqual(await visible(page, ['#trash11', '#trash14']), [false, false]);
+        await openEntry(page, 11);
+        assert.deepEqual(await visible(page, ['#modify_save', '#modify_trash', '#modify_list', '#modify_share']), [true, false, false, false]);
+        assert.equal(await page.locator('#modify_todo').isDisabled(), false);
+        await page.keyboard.press('Escape');
+        await openEntry(page, 14);
+        assert.equal(await page.locator('#modify_todo').isDisabled(), true);
+        assert.deepEqual(page.errors, []);
+    });
+
+    test('the tab appears when an entry is shared with the user, and the view follows the changes of others', async () => {
+        seed();
+        const page = await openPage('bob', 2);
+        assert.deepEqual(await tabIds(page), ['2']);
+        assertOk(await post('todo-share.php', { todo_id: 11, type: 'user', name: 'bob@example.org', role: 'viewer' }, alice), { type: 'user' });
+        await poll(page);
+        assert.deepEqual(await tabIds(page), ['2', 'shared']);
+        await page.click('#lists .listTab[data-list-id="shared"]');
+        await page.waitForFunction(() => document.querySelector('#todo11'));
+        // alice changes it, and shares another one
+        // (with its start date, as the page sends it: without one it is shown with "incomplete" only)
+        const start = sql('SELECT startDate FROM todo WHERE id=11').trim();
+        assertOk(await post('update.php', fields({ id: 11, version: 1, list_id: 1, todo: 'renamed', tags: 'work', start }), alice), { version: 2 });
+        await poll(page);
+        await page.waitForFunction(() => document.querySelector('#todo11 .todoTitle')?.textContent === 'renamed');
+        assertOk(await post('todo-share.php', { todo_id: 14, type: 'user', name: 'bob@example.org', role: 'viewer' }, alice), { type: 'user' });
+        await poll(page);
+        await page.waitForFunction(() => document.querySelector('#todo14'));
+        // nothing shared any more: the view stays while it is shown (empty), the tab goes with the next list
+        sql('DELETE FROM todo_share; UPDATE list SET revision=revision+1 WHERE id=1');
+        await poll(page);
+        await page.waitForFunction(() => document.querySelectorAll('#todoList > li.todoItem').length === 0);
+        assert.deepEqual(await tabIds(page), ['2', 'shared']);
+        await page.click('#lists .listTab[data-list-id="2"]');
+        await page.waitForFunction(() => document.querySelector('#todo21'));
+        assert.deepEqual(await tabIds(page), ['2']);
+        assert.deepEqual(page.errors, []);
+    });
+});

@@ -30,6 +30,14 @@ which is shared shows the icon of sharing. A viewer sees the entries, but has no
 and the dialog of an entry only shows it. What other members change appears within a minute while the page is
 open (and at once when the page comes back to the front); a list which is no longer shared with you goes away.
 
+A single entry can be shared too, by the owner or a manager of its list: "Share" in the dialog of the entry, with
+a user, an invitation or a group as for a list, as *viewer* (reads it) or *editor* (also edits and completes it).
+Moving it to another list, deleting it and sharing it stay with the members of its list; moving it to another list
+ends its shares, the next occurrence of a recurring entry keeps them. Shared entries show the icon of sharing.
+Whoever has an entry without its list finds it in the tab "Shared with me" (there while something is shared with
+them this way), with the name of its owner; "Shared with" in its dialog shows who else has it, and "Remove me"
+ends the own share.
+
 Tags can be typed in front of the text in the line to enter an entry: `home, errands: buy milk`. The tags are the
 text before the first colon, if a space follows it, so a URL (`https://...`) or a time (`10:30`) is no tag, and
 the text may contain more colons (`work: read https://example.org`). A colon at the start enters a text which
@@ -254,8 +262,9 @@ set up the rest properly:
   terminates TLS see the notes in `.htaccess`, and `$trust_forwarded_proto` in `config.sample.php`.
 * **Protect the login at the provider**: passwords, two-factor authentication and the limit of failed logins are
   the provider's job. Keep the client secret out of the web root (`$oidc_client_secret_file`).
-* **Each user sees their own data only**: the lists, entries and tags of a user (sharing comes later, see
-  `MULTIUSER-PLAN.md`). The administrators of the database and of the server can see everything.
+* **Each user sees their own data only**: the lists, entries and tags of a user, and what others shared with them
+  (lists and single entries; the members of a shared list or entry see each other's names and e-mail addresses).
+  The administrators of the database and of the server can see everything.
 * **Block internal files in the web server, not only in `.htaccess`.** `.htaccess` is ignored
   if `AllowOverride` does not allow it; then `.git/`, `sql/`, `tests/`, `package*.json` and
   editor backups (`config.php~`) would be downloadable. Copy the rules of `.htaccess` into the

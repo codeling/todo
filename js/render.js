@@ -11,7 +11,7 @@ import { ItemSort, getTodoWithTag, dueSection } from './items.js';
 import { toggleCompleted, setTrashed } from './actions.js';
 import { modifyItem } from './dialogs.js';
 import { reload, reloadTagList } from './load.js';
-import { listRole, mayInList } from './roles.js';
+import { listRole, mayInList, mayOnEntry, mayInListOfEntry, isSharedView, SHARED_VIEW } from './roles.js';
 
 // shows the tags, the table and the progress bar again after the list changed
 export function refreshView() {
@@ -31,15 +31,17 @@ function updateMenu() {
 // What the user may do in the list which is shown (js/roles.js): a viewer only reads it (no line to enter
 // entries, no checkboxes, the dialog of an entry shows it), an editor changes entries, a manager also the list
 // and who shares it, the owner also deletes it and has its tags. Called when the list or the lists change.
+// The view "Shared with me" is no list: nothing is entered there, and the menu has nothing for it.
 export function applyListRole() {
     var role = listRole();
-    $('#mainContent').attr('data-list-role', role);
+    var shared = isSharedView();
+    $('#mainContent').attr('data-list-role', shared ? SHARED_VIEW : role);
     $('#inputform').prop('hidden', !mayInList('editor'));
     $('#editList').prop('hidden', !mayInList('manager'));
     $('#manageTags').prop('hidden', role !== 'owner');
     $('#shareList').prop('hidden', !mayInList('manager'));
-    $('#listMembers').prop('hidden', mayInList('manager'));
-    $('#leaveList').prop('hidden', role === 'owner');
+    $('#listMembers').prop('hidden', shared || mayInList('manager'));
+    $('#leaveList').prop('hidden', shared || role === 'owner');
 }
 
 
@@ -147,6 +149,12 @@ export function renderLists() {
         } else if (list.shared) {
             tab.addClass('listShared').prepend(icon('share'));
         }
+    }
+    // the entries shared with the user one by one: a tab after the lists, while there are some (or it is shown)
+    if (state.sharedEntries.split('-')[0] !== '0' || isSharedView()) {
+        $('<button type="button" class="listTab listShared listSharedView"></button>').text($T('SHARED_WITH_ME'))
+            .prepend(icon('share')).attr('aria-current', isSharedView() ? 'true' : 'false')
+            .attr('data-list-id', SHARED_VIEW).appendTo('#lists');
     }
     $('<button type="button" class="listAdd" id="newListTab"></button>').html(icon('add'))
         .attr({ title: $T('NEW_LIST'), 'aria-label': $T('NEW_LIST') }).appendTo('#lists');
@@ -261,6 +269,13 @@ function todoTitleHtml(it) {
     if (it.completed == 0 && start != null && start > new Date()) {
         meta += '<span class="todoStart">'+escapeHtml($T('START'))+' '+formatDate(start)+'</span>';
     }
+    // shared one by one: the icon of sharing, in the view "Shared with me" the owner instead
+    if (isSharedView() && it.owner) {
+        var shareTitle = fillIn($T('LIST_SHARED_BY'), { owner: it.owner, role: $T('ROLE_' + String(it.role).toUpperCase()) });
+        meta += '<span class="todoOwner" title="'+escapeHtml(shareTitle)+'">'+escapeHtml(it.owner)+'</span>';
+    } else if (it.shared) {
+        meta += '<span class="todoShared" title="'+escapeHtml($T('ENTRY_SHARED'))+'">'+icon('share')+'</span>';
+    }
     if (it.tags.length > 0) {
         meta += '<span class="todo_item_tags">'+tagChipsHtml(it.tags)+'</span>';
     }
@@ -359,15 +374,17 @@ function renderItem(it, section, today) {
         ((section != null && dueDate != null && it.dueFixed != 1) ? ' dueSoft' : '')+
         ((section != null && dueDate != null && it.dueFixed == 1) ? ' dueFixed' : '')+
         '" id="todo'+it.id+'">';
-    // deleted todos cannot be completed or reopened, and a viewer of the list changes nothing
-    var editable = mayInList('editor', it.list_id);
+    // deleted todos cannot be completed or reopened, and a viewer changes nothing; the trash is for the editors of
+    // the list (not for someone who has the entry alone)
+    var editable = mayOnEntry('editor', it);
+    var trashable = mayInListOfEntry('editor', it);
     line += '<span class="completed"><input type="checkbox" id="completed'+it.id+'" '+
         ((it.completed==1)?'checked="true" ':'')+((it.deleted==1 || !editable)?'disabled ':'')+
         'aria-label="'+escapeHtml($T('DONE'))+'" /></span>';
     line += '<span class="todoBody"><button type="button" class="todoMain" id="open'+it.id+'" title="'+todoTooltip(it)+'">'+todoTitleHtml(it)+'</button>';
     line += '<span class="todoDue"'+(title == '' ? '' : ' title="'+escapeHtml(title)+'"')+'>'+dueHtml+'</span></span>';
     line += '<span class="todoActions">';
-    if (!editable) {
+    if (!trashable) {
         // (nothing: the place stays, so that the rows line up as in other lists)
     } else if (it.deleted == 0) {
         line += iconButton('trash'+it.id, 'deleteButton', 'delete', $T('DELETE'));

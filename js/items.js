@@ -28,14 +28,21 @@ export function Todo(id, todo, due, start, effort,
     this.dueFixed  = parseInt(dueFixed) || 0;
 }
 
+// (with what the server says about sharing it, see query-todos.php: role, owner, shared)
 export function copyTodo(item)
 {
-    return new Todo(
+    var copy = new Todo(
         item.id, item.todo, item.due, item.start, item.effort,
         item.completed, item.notes, item.tags, item.deleted,
         item.version, item.recurrenceMode, item.recurrenceInterval, item.recurrenceAnchor,
         item.completionDate, item.creationDate, item.list_id, item.dueFixed
     );
+    ['role', 'owner', 'shared'].forEach(function(key) {
+        if (item[key] !== undefined) {
+            copy[key] = item[key];
+        }
+    });
+    return copy;
 }
 
 

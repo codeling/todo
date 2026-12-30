@@ -1,14 +1,15 @@
-// Sharing a list (queries/list-share.php and its neighbours): the requests, and the dialog which makes them. Each
-// request returns a promise (postAction: the answer of the server, or a failure for reportFailure()).
+// Sharing a list or an entry (queries/list-share.php, todo-share.php and their neighbours): the requests, and the
+// dialog which makes them. Each request returns a promise (postAction: the answer of the server, or a failure for reportFailure()).
 import { state } from './state.js';
 import { log } from './log.js';
 import { showToast } from './toast.js';
 import { postAction, reportFailure, reportLoadFailure } from './api.js';
 import { openDialog, closeDialog } from './dialogs.js';
 import { fillIn, iconButton } from './html.js';
-import { showList } from './render.js';
-import { loadLists } from './load.js';
-import { listById, mayInList, ownLists } from './roles.js';
+import { showList, refreshView } from './render.js';
+import { loadLists, refresh } from './load.js';
+import { findItem } from './items.js';
+import { listById, mayInList, mayInListOfEntry, ownLists } from './roles.js';
 
 // who shares the list: { role, owner, members, invites, groups, groupSharing } (see query-list-shares.php)
 export function loadShares(listId) {
@@ -65,12 +66,37 @@ export function leaveEntry(todoId) {
     return postAction('queries/todo-leave.php', { todo_id: todoId });
 }
 
-// ---- the dialog (index.php, #share_dialog): who shares the list which is shown; its managers and its owner add
-// users (by e-mail address) and groups, change their roles and remove them; a member leaves the list
+// ---- the dialog (index.php, #share_dialog): who shares the list which is shown, or an entry; the managers and
+// the owner of the list add users (by e-mail address) and groups, change their roles and remove them; a member
+// leaves the list, someone who has the entry alone leaves it
 
-// the list of the dialog, and what query-list-shares.php said about it (null while it loads)
-var shareListId = null;
+// what the dialog shows: { kind: "list" or "entry", id, name, role (of the user in the list), item (the entry) },
+// and what query-list-shares.php or query-todo-shares.php said about it (null while it loads)
+var target = null;
 var shares = null;
+
+const KINDS = {
+    list: { load: loadShares, share: shareList, change: changeShareRole, unshare: unshareList,
+        roles: ['viewer', 'editor', 'manager'] },
+    entry: { load: loadEntryShares, share: shareEntry, change: changeEntryShareRole, unshare: unshareEntry,
+        roles: ['viewer', 'editor'] }
+};
+
+function api() {
+    return KINDS[target.kind];
+}
+
+// a text of the dialog: of the list, or of the entry ("ENTRY_" before the key, see lang/*.ini)
+function text(key) {
+    return $T(target.kind === 'entry' ? 'ENTRY_' + key : key);
+}
+
+// the text of a button of dialogButtonHtml() (after its icon)
+function setButtonText(selector, label) {
+    var button = $(selector);
+    button.contents().filter(function() { return this.nodeType === Node.TEXT_NODE; }).remove();
+    button.append(document.createTextNode(label));
+}
 
 function memberLine(name, detail, roleHtml, removable) {
     var line = $('<li class="share_member"></li>');
@@ -89,20 +115,28 @@ function roleControl(role, editable, name) {
         return $('<span class="share_role"></span>').text($T('ROLE_' + role.toUpperCase()));
     }
     var select = $('<select class="share_member_role"></select>').attr('aria-label', fillIn($T('SHARE_ROLE_OF'), { name: name }));
-    ['viewer', 'editor', 'manager'].forEach(function(value) {
+    api().roles.forEach(function(value) {
         select.append($('<option></option>').val(value).text($T('ROLE_' + value.toUpperCase())));
     });
     return select.val(role);
 }
 
+// whether the user changes who has it: the managers and the owner of the list (query-todo-shares.php says so for
+// an entry)
+function manages() {
+    return target.kind === 'entry' ? shares.manage : (shares.role === 'owner' || shares.role === 'manager');
+}
+
 function renderShares() {
-    var manage = shares.role === 'owner' || shares.role === 'manager';
+    var manage = manages();
     $('#share_dialog').toggleClass('share_manage', manage);
     $('#share_owner').text(fillIn($T('SHARE_OWNER'), { name: shares.owner.name }) +
         (shares.owner.id === shares.me ? ' ' + $T('SHARE_YOU') : ''));
     var list = $('#share_members').empty();
+    var mine = false;
     shares.members.forEach(function(member) {
         var you = member.type === 'user' && member.id === shares.me;
+        mine = mine || you;
         var detail = member.type === 'group' ? $T('SHARE_GROUP') :
             (member.email !== null && member.email !== member.name ? member.email : '') + (you ? ' ' + $T('SHARE_YOU') : '');
         var line = memberLine(member.name, detail.trim(), roleControl(member.role, manage && !you, member.name), manage && !you);
@@ -110,12 +144,16 @@ function renderShares() {
         list.append(line);
     });
     shares.invites.forEach(function(invite) {
-        var line = memberLine(invite.email, $T('SHARE_INVITED'), roleControl(invite.role, manage, invite.email), manage);
+        var line = memberLine(invite.email, text('SHARE_INVITED'), roleControl(invite.role, manage, invite.email), manage);
         line.data('share', { type: 'invite', email: invite.email, name: invite.email, role: invite.role });
         list.append(line);
     });
     if (shares.members.length === 0 && shares.invites.length === 0) {
         list.append($('<li class="share_none"></li>').text($T('SHARE_NOBODY')));
+    }
+    // (an entry is left from a share of the user's own, see todo-leave.php)
+    if (target.kind === 'entry') {
+        $('#share_leave').prop('hidden', !mine);
     }
     $('#share_group_line').prop('hidden', !shares.groupSharing);
     var groups = $('#share_groups').empty();
@@ -124,14 +162,27 @@ function renderShares() {
     });
 }
 
+// an entry which is shared (or no longer) is marked in the table
+function markEntry() {
+    var index = findItem(target.id);
+    var shared = shares.members.length + shares.invites.length > 0;
+    if (index !== -1 && state.itemList[index].shared !== shared) {
+        state.itemList[index].shared = shared;
+        refreshView();
+    }
+}
+
 function refreshShares() {
-    var id = shareListId;
-    return loadShares(id).done(function(answer) {
-        if (shareListId !== id) {
+    var current = target;
+    return api().load(current.id).done(function(answer) {
+        if (target !== current) {
             return;
         }
         shares = answer;
         renderShares();
+        if (current.kind === 'entry') {
+            markEntry();
+        }
     }).fail(reportLoadFailure);
 }
 
@@ -144,24 +195,46 @@ function changed(message) {
     loadLists();
 }
 
+// what the dialog shows at first, until the server answered
+function openFor(newTarget, manage, title) {
+    target = newTarget;
+    shares = null;
+    $('#share_dialog_title').text(title);
+    $('#share_dialog').toggleClass('share_manage', manage).attr('data-share-kind', target.kind);
+    $('#share_owner').text('…');
+    $('#share_members').empty();
+    $('#share_email, #share_group').val('');
+    $('#share_role option[value="manager"]').prop({ hidden: target.kind === 'entry', disabled: target.kind === 'entry' });
+    $('#share_role').val('editor');
+    $('.share_roles_help').text(text('SHARE_ROLES_HELP'));
+    setButtonText('#share_leave', $T(target.kind === 'entry' ? 'LEAVE_ENTRY' : 'LEAVE_LIST'));
+    $('#share_leave').prop('hidden', target.kind === 'entry' || target.role === 'owner');
+    openDialog('#share_dialog');
+    refreshShares();
+}
+
 // the list which is shown
 export function openShareDialog() {
     var list = listById(state.reloadData.list_id);
     if (list === undefined) {
         return;
     }
-    shareListId = list.id;
-    shares = null;
     var manage = mayInList('manager', list.id);
-    $('#share_dialog_title').text(fillIn($T(manage ? 'SHARE_LIST_TITLE' : 'LIST_MEMBERS_TITLE'), { name: list.name }));
-    $('#share_dialog').toggleClass('share_manage', manage);
-    $('#share_owner').text('…');
-    $('#share_members').empty();
-    $('#share_email, #share_group').val('');
-    $('#share_role').val('editor');
-    $('#share_leave').prop('hidden', list.role === 'owner');
-    openDialog('#share_dialog');
-    refreshShares();
+    openFor({ kind: 'list', id: list.id, name: list.name, role: list.role }, manage,
+        fillIn($T(manage ? 'SHARE_LIST_TITLE' : 'LIST_MEMBERS_TITLE'), { name: list.name }));
+}
+
+// an entry (from its dialog, which stays open below)
+export function openEntryShareDialog(todoId) {
+    var index = findItem(todoId);
+    if (index === -1) {
+        return;
+    }
+    var item = state.itemList[index];
+    var name = item.todo.length > 60 ? item.todo.substring(0, 59) + '…' : item.todo;
+    var manage = mayInListOfEntry('manager', item);
+    openFor({ kind: 'entry', id: item.id, name: name, item: item }, manage,
+        fillIn($T(manage ? 'SHARE_ENTRY_TITLE' : 'ENTRY_MEMBERS_TITLE'), { name: name }));
 }
 
 // "Add": the e-mail address, or else the group
@@ -173,10 +246,10 @@ export function addShare() {
         return;
     }
     var type = email !== '' ? 'user' : 'group';
-    shareList(shareListId, type, email !== '' ? email : group, $('#share_role').val()).then(function(answer) {
-        log($T('SHARED_SUCCESSFUL'));
+    api().share(target.id, type, email !== '' ? email : group, $('#share_role').val()).then(function(answer) {
+        log(text('SHARED_SUCCESSFUL'));
         $(email !== '' ? '#share_email' : '#share_group').val('');
-        changed(answer.type === 'invite' ? fillIn($T('SHARE_INVITE_SENT'), { email: email }) : $T('SHARED_SUCCESSFUL'));
+        changed(answer.type === 'invite' ? fillIn(text('SHARE_INVITE_SENT'), { email: email }) : text('SHARED_SUCCESSFUL'));
     }, function(failure) {
         reportFailure('ERROR_WHILE_SHARING', failure);
     });
@@ -184,8 +257,8 @@ export function addShare() {
 
 // a new role chosen for a member or an invitation
 function changeRole(share, role) {
-    var request = share.type === 'invite' ? shareList(shareListId, 'user', share.email, role) :
-        changeShareRole(shareListId, share.type, share.id, role);
+    var request = share.type === 'invite' ? api().share(target.id, 'user', share.email, role) :
+        api().change(target.id, share.type, share.id, role);
     request.then(function() {
         log($T('SHARE_ROLE_CHANGED'));
         changed(fillIn($T('SHARE_ROLE_CHANGED'), { name: share.name, role: $T('ROLE_' + role.toUpperCase()) }));
@@ -196,12 +269,12 @@ function changeRole(share, role) {
 }
 
 function removeShare(share) {
-    if (!confirm(fillIn($T('CONFIRM_UNSHARE'), { name: share.name }))) {
+    if (!confirm(fillIn(text('CONFIRM_UNSHARE'), { name: share.name }))) {
         return;
     }
-    unshareList(shareListId, share.type, share.type === 'invite' ? share.email : share.id).then(function() {
-        log($T('UNSHARED_SUCCESSFUL'));
-        changed($T('UNSHARED_SUCCESSFUL'));
+    api().unshare(target.id, share.type, share.type === 'invite' ? share.email : share.id).then(function() {
+        log(text('UNSHARED_SUCCESSFUL'));
+        changed(text('UNSHARED_SUCCESSFUL'));
     }, function(failure) {
         reportFailure('ERROR_WHILE_SHARING', failure);
         refreshShares();
@@ -226,6 +299,24 @@ export function leaveCurrentList() {
     });
 }
 
+// "Remove me" in the dialog of an entry shared with the user: the entry is gone (unless a list shows it), and so
+// are both dialogs
+function leaveSharedEntry() {
+    var entry = target;
+    if (!confirm(fillIn($T('CONFIRM_LEAVE_ENTRY'), { name: entry.name, owner: shares.owner.name }))) {
+        return;
+    }
+    leaveEntry(entry.id).then(function() {
+        log($T('LEFT_ENTRY_SUCCESSFUL'));
+        showToast(fillIn($T('LEFT_ENTRY_SUCCESSFUL'), { name: entry.name }));
+        closeDialog('#share_dialog');
+        closeDialog('#modify_dialog');
+        refresh();
+    }, function(failure) {
+        reportFailure('ERROR_WHILE_SHARING', failure);
+    });
+}
+
 export function setupShareDialog() {
     $('#share_add').on('click', addShare);
     $('#share_email, #share_group').on('keydown', function(e) {
@@ -240,8 +331,14 @@ export function setupShareDialog() {
     }).on('click', '.share_remove', function() {
         removeShare($(this).closest('.share_member').data('share'));
     });
-    $('#share_leave').on('click', leaveCurrentList);
+    $('#share_leave').on('click', function() {
+        if (target !== null && target.kind === 'entry') {
+            leaveSharedEntry();
+        } else {
+            leaveCurrentList();
+        }
+    });
     $('#share_dialog').on('close', function() {
-        shareListId = null;
+        target = null;
     });
 }
