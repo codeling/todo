@@ -162,7 +162,7 @@ test('list-share: users by e-mail address, invitations, groups, and the role of 
     assertError(await shareWith('user', 'x@example.org', 'owner'), 422, 'Invalid role (viewer, editor or manager)!');
     assertError(await shareWith('user', 'x@example.org', ''), 422, 'Invalid role (viewer, editor or manager)!');
     for (const group of ['admins', 'todo-users', 'team', 'familyx', '']) {
-        assertError(await shareWith('group', group, 'viewer'), 422, 'Lists cannot be shared with this group!', group);
+        assertError(await shareWith('group', group, 'viewer'), 422, 'Nothing can be shared with this group!', group);
     }
     assertError(await post('list-share.php', { list_id: 1, type: 'list', name: 'x', role: 'viewer' }, alice), 422, /Invalid/);
     // a manager shares further, but cannot change their own role

@@ -42,6 +42,8 @@
             return array(409, "LAST_LIST");
         }
         touchLists($db, array($id, $targetId));
+        // (the shares of single entries stay behind, as when an entry is moved: see update.php)
+        dropEntryShares($db, "todo_id IN (SELECT id FROM todo WHERE list_id=?)", array($id));
         $moved = dbExec($db, "UPDATE todo SET list_id=?, version=version+1 WHERE list_id=?", array($targetId, $id))->affected_rows;
         if ($owners[$id] !== $owners[$targetId]) {
             remapListTags($db, $targetId);

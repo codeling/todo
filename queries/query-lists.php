@@ -2,12 +2,15 @@
 // The lists of the user (the tabs): their own ones in their order, then those which others shared with them (by
 // owner and name). For each: the user's role ("owner", "manager", "editor" or "viewer"), the name of the owner (null
 // for their own lists), whether it is shared (has members or pending invitations), and its revision (counted up by
-// every change of its entries: the page loads them again when it changed, see js/load.js).
+// every change of its entries: the page loads them again when it changed, see js/load.js). The header
+// X-Todo-Shared-Entries says what changes the entries shared with the user one by one ("<number>-<revision>", see
+// sharedEntriesRevision() in db.php; "0-0" if there are none).
 // (makes failRequest() answer with JSON, see response.php)
 const TODO_API_REQUEST = true;
 require("db.php");
 $db = todoDb();
 $userId = (int)todoUserId();
+header("X-Todo-Shared-Entries: ".sharedEntriesRevision($db, $userId));
 $accessible = accessibleListIdsSql($db, $userId);
 $sql = "SELECT l.id, l.name, l.revision, l.user_id, IF(u.name <> '', u.name, COALESCE(u.email, '')) AS owner_name, ".
     listShareRoleSql("l.id")." AS share_role, ".

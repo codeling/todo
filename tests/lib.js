@@ -58,7 +58,7 @@ const USERS = { alice: 1, bob: 2, carol: 3 };
 function resetDb() {
     waitPastMidnight();
     sql("SET FOREIGN_KEY_CHECKS=0; TRUNCATE recurringCopied; TRUNCATE todo_tags; TRUNCATE tags; " +
-        "TRUNCATE todo; TRUNCATE list_share; TRUNCATE list_invite; TRUNCATE list; TRUNCATE oidc_group_members; TRUNCATE oidc_groups; TRUNCATE users; SET FOREIGN_KEY_CHECKS=1; " +
+        "TRUNCATE todo; TRUNCATE todo_share; TRUNCATE todo_invite; TRUNCATE list_share; TRUNCATE list_invite; TRUNCATE list; TRUNCATE oidc_group_members; TRUNCATE oidc_groups; TRUNCATE users; SET FOREIGN_KEY_CHECKS=1; " +
         "INSERT INTO users (id, iss, sub, email, email_verified, name, created_at) VALUES " +
         `(1, '${OIDC}', 'sub-alice', 'alice@example.org', 1, 'Alice', UTC_TIMESTAMP()), ` +
         `(2, '${OIDC}', 'sub-bob', 'bob@example.org', 1, 'Bob', UTC_TIMESTAMP()), ` +

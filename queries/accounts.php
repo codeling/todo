@@ -121,6 +121,20 @@ function todoAcceptInvites($db, $userId, $email) {
     if (count($invites) > 0) {
         dbExec($db, "DELETE FROM list_invite WHERE email=?", array($email));
     }
+    // and the invitations to single entries
+    $invites = dbExec($db, "SELECT i.todo_id, i.role, i.created_by, i.created_at, l.user_id FROM todo_invite i ".
+        "JOIN todo t ON t.id=i.todo_id JOIN list l ON l.id=t.list_id WHERE i.email=? FOR UPDATE", array($email))->get_result()->fetch_all(MYSQLI_ASSOC);
+    foreach ($invites as $invite) {
+        if ((int)$invite['user_id'] === (int)$userId) {
+            continue;
+        }
+        dbExec($db, "INSERT INTO todo_share (todo_id, user_id, role, created_by, created_at) VALUES (?, ?, ?, ?, ?) ".
+            "ON DUPLICATE KEY UPDATE role=GREATEST(role, ?)", array($invite['todo_id'], $userId, $invite['role'],
+            $invite['created_by'], $invite['created_at'], $invite['role']));
+    }
+    if (count($invites) > 0) {
+        dbExec($db, "DELETE FROM todo_invite WHERE email=?", array($email));
+    }
 }
 
 // the user is a member of exactly these groups (the provider knows them; the database only keeps what the last

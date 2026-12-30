@@ -121,6 +121,28 @@ Most are vendor or review pages, not usage statistics: they show what is common,
      shows the first own one with a message, and a newer revision of the list which is shown loads its entries
      again, unless a dialog is open or a request is running (then the next time). The page's own changes count
      too, so they cause one more load; telling them apart would need every endpoint to answer with the revision.
+* Stage 4 (sharing single entries), as stacked pull requests:
+  1. Backend: migration 022 (`todo_share`, `todo_invite`, like the tables of the lists), `todoAccess()` /
+     `requireTodoRole()` in `queries/db.php` (the higher of the role in the entry's list and its own shares), the
+     endpoints `todo-share.php`, `todo-unshare.php`, `todo-leave.php`, `query-todo-shares.php` (on the functions
+     of `queries/sharing.php`, which the list endpoints use now too), and the view "shared with me"
+     (`query-todos.php?view=shared`, `query-tags.php?view=shared`). Details:
+     - Roles of an entry: viewer (reads it) or editor (also edits and completes it, and reactivates it when it
+       recurs). Moving it to another list, trashing it and sharing it stay with the members of its list: sharing
+       needs a manager of the list or its owner, who also see who else has the entry (`query-todo-shares.php`
+       answers everyone the entry is shared with, `manage` says who may change it). Invitations by e-mail address
+       and groups work as for lists; at most 50 shares and invitations per entry.
+     - The view "shared with me" has the entries shared with the user which are not in a list the user can see
+       anyway, not those in the trash; each with its role and the name of its owner. In a list, `query-todos.php`
+       marks the entries which are shared (`shared`), and gives the role of an entry which is higher than the
+       user's role in the list (a viewer of the list who may edit one entry).
+     - An entry which moves to another list (`update.php`, `list-move-entries.php`) loses its shares: the members
+       of the new list decide. The copy of a recurring entry keeps them (`copyRecurringEntry()`), and the
+       reactivation of due entries also copies those shared with the user as editor.
+     - Freshness: a change of the shares of an entry counts up the revision of its list. `query-lists.php` says in
+       the header `X-Todo-Shared-Entries` when the entries shared with the user changed (their number and the sum
+       of the revisions of their lists, `sharedEntriesRevision()`), `query-todos.php?view=shared` returns the same
+       as its revision.
 * Changes against the plan below, found while implementing:
   - No separate login cookie: the session cookie itself is `SameSite=Lax` (a `Strict` one is not sent with the
     redirect back from the provider, nor with the redirect after it). Every modifying request still needs the

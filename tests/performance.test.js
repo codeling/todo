@@ -149,6 +149,30 @@ test('the statistics page counts per period without a scan per day', async (t) =
     assert.match(await res.text(), /<rect class="statbar" data-key="[^"]+" data-count="[1-9]/);
 });
 
+test('with entries shared with the user one by one, the shared view reads them by the index of the shares', async (t) => {
+    // 40 entries of bob's lists: 30 shared with alice, 10 with a group of hers
+    const sess = await session();
+    sql(`INSERT INTO todo_share (todo_id, user_id, group_id, role, created_at)
+            SELECT id, 1, NULL, 2, UTC_TIMESTAMP() FROM todo WHERE list_id >= 20 ORDER BY id LIMIT 30;
+        INSERT INTO todo_share (todo_id, user_id, group_id, role, created_at)
+            SELECT id, NULL, (SELECT id FROM oidc_groups WHERE name='todo-users'), 1, UTC_TIMESTAMP() FROM todo
+            WHERE list_id >= 20 ORDER BY id DESC LIMIT 10;
+        ANALYZE TABLE todo_share`);
+    try {
+        const res = await assertRowsRead(t, 'query-todos (shared view)', 1500,
+            () => get('query-todos.php?view=shared&incomplete=true&age=100000'));
+        assert.equal(JSON.parse(res.text).length, Number(sql('SELECT COUNT(*) FROM todo_share s JOIN todo t ON t.id=s.todo_id WHERE t.deleted=0').trim()));
+        const tags = await assertRowsRead(t, 'query-tags (shared view)', 1500, () => get('query-tags.php?view=shared'));
+        assert.ok(JSON.parse(tags.text).length > 0);
+        await assertRowsRead(t, 'query-lists (shared entries)', 500, () => get('query-lists.php'));
+        assertOk(await assertRowsRead(t, 'reactivate-due (shared entries)', 4500, () => post('reactivate-due.php', {}, sess)));
+        // the entries of a list, with the marks of its shared entries
+        await assertRowsRead(t, 'query-todos (list with shared entries)', 3000, () => get('query-todos.php?list_id=10&incomplete=true&age=30'));
+    } finally {
+        sql('DELETE FROM todo_share');
+    }
+});
+
 test('with lists shared with the user, the shared entries are read by the index of their lists', async (t) => {
     // two of bob's lists (400 entries each): one shared with alice, one with a group of hers
     const sess = await session();

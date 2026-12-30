@@ -194,6 +194,11 @@ function transferLists($db, $from, $to) {
         query($db, "DELETE s FROM list_share s JOIN list l ON l.id=s.list_id WHERE l.user_id=? AND s.user_id=?", array($to['id'], $to['id']));
         query($db, "DELETE i FROM list_invite i JOIN list l ON l.id=i.list_id JOIN users u ON u.id=l.user_id ".
             "WHERE l.user_id=? AND i.email=u.email", array($to['id']));
+        // (the same for the shares of single entries)
+        query($db, "DELETE s FROM todo_share s JOIN todo t ON t.id=s.todo_id JOIN list l ON l.id=t.list_id WHERE l.user_id=? AND s.user_id=?",
+            array($to['id'], $to['id']));
+        query($db, "DELETE i FROM todo_invite i JOIN todo t ON t.id=i.todo_id JOIN list l ON l.id=t.list_id JOIN users u ON u.id=l.user_id ".
+            "WHERE l.user_id=? AND i.email=u.email", array($to['id']));
         // the tags go with the entries: a tag of FROM whose name TO has as well is merged into the tag of TO (like
         // merge-tag.php: an entry which has both keeps one)
         $pairs = rows($db, "SELECT f.id AS from_id, t.id AS to_id FROM tags f JOIN tags t ON t.user_id=? AND t.name=f.name ".

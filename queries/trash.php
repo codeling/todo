@@ -2,7 +2,8 @@
     require(__DIR__."/endpoint.php");
     $db = todoDb();
     $id = (int)postParam('id');
-    $list_id = requireTodoRole($db, $id, LIST_ROLE_EDITOR);
+    // (only the members of its list: not someone it is shared with alone)
+    $list_id = requireTodoRole($db, $id, LIST_ROLE_EDITOR, true);
     $trash = ((int)postParam('trash') == 1) ? 1 : 0;
     $version = (int)postParam('version');
     $stmt = dbExec($db, "UPDATE todo SET deleted=?, version=?+1 WHERE id=? AND version=?",
