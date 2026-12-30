@@ -23,6 +23,7 @@
             "(UTC_TIMESTAMP(), ?, ?, ?, ?, COALESCE(?, UTC_DATE()), 0, NULL, ?)";   // effort 0: not estimated
     $user_id = todoUserId();
     $todo_id = withTransaction($db, function () use ($db, $sql, $user_id, $todo, $due, $dueFixed, $start, $list_id, $tags) {
+        touchLists($db, array($list_id));
         dbExec($db, $sql, array($user_id, $todo, ($due == '') ? NULL : $due, $dueFixed,
             ($start == '') ? NULL : $start, $list_id));
         $todo_id = $db->insert_id;

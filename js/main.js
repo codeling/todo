@@ -12,7 +12,7 @@ import { ItemSort } from './items.js';
 import { setupAjax, postAction, reportFailure } from './api.js';
 import { enter, emptyTrash, storeItem, doToday, reactivate, setTrashed } from './actions.js';
 import { toggleTagFilter, toggleTagBarExpanded, updateTagBarOverflow, updateEnterDueLabel, toggleTodayOnly, setEnterFixed, enterFixedPressed } from './render.js';
-import { reload, refresh, reloadTagList } from './load.js';
+import { reload, refresh, reloadTagList, poll, startPolling } from './load.js';
 import { setupDialogs, keepSuggestionsInDialog, showLogDialog, showTagsDialog, toggleRecurrenceAnchor, openTagDialog, tagDialogAction } from './dialogs.js';
 import { openNewListDialog, openEditListDialog, saveList, deleteList, moveList, moveAllEntries } from './lists.js';
 import { openShareDialog, leaveCurrentList, setupShareDialog } from './sharing.js';
@@ -20,7 +20,7 @@ import { openShareDialog, leaveCurrentList, setupShareDialog } from './sharing.j
 // The one way to reach the state of the page from outside the modules: the UI tests
 // (tests/ui.test.js) read it, and it helps to look at the page in the browser console.
 // Nothing in the application uses it.
-window.todoApp = { state, ItemSort, logItems, reloadTagList };
+window.todoApp = { state, ItemSort, logItems, reloadTagList, poll };
 
 // when the start date in the dialog is changed, move the due date by the same number of days
 function shiftDueWithStart(startSel, dueSel) {
@@ -207,3 +207,6 @@ $('#refresh').on('click', refresh);
 reloadTagList();
 
 refresh();
+
+// what other members of a shared list change (see poll() in load.js)
+startPolling();

@@ -7,6 +7,10 @@
 
     $list_id = (int)(isset($_GET["list_id"]) ? $_GET["list_id"] : 0);
     requireListRole($db, $list_id, LIST_ROLE_VIEWER);
+    // the revision of the list (see touchLists() in db.php), read before the entries: a change after it is in a later
+    // revision, which the page then sees in query-lists.php (js/load.js)
+    $revision = dbExec($db, "SELECT revision FROM list WHERE id=?", array($list_id))->get_result()->fetch_row();
+    header("X-Todo-List-Revision: ".(int)$revision[0]);
     $incomplete = isset($_GET["incomplete"])? $_GET["incomplete"] === 'true': false;
     $age = isset($_GET["age"])? (int)$_GET["age"]: 0;
     $params = array($list_id, $age);

@@ -1,14 +1,15 @@
 <?php
 // The lists of the user (the tabs): their own ones in their order, then those which others shared with them (by
 // owner and name). For each: the user's role ("owner", "manager", "editor" or "viewer"), the name of the owner (null
-// for their own lists), and whether it is shared (has members or pending invitations).
+// for their own lists), whether it is shared (has members or pending invitations), and its revision (counted up by
+// every change of its entries: the page loads them again when it changed, see js/load.js).
 // (makes failRequest() answer with JSON, see response.php)
 const TODO_API_REQUEST = true;
 require("db.php");
 $db = todoDb();
 $userId = (int)todoUserId();
 $accessible = accessibleListIdsSql($db, $userId);
-$sql = "SELECT l.id, l.name, l.user_id, IF(u.name <> '', u.name, COALESCE(u.email, '')) AS owner_name, ".
+$sql = "SELECT l.id, l.name, l.revision, l.user_id, IF(u.name <> '', u.name, COALESCE(u.email, '')) AS owner_name, ".
     listShareRoleSql("l.id")." AS share_role, ".
     "(EXISTS (SELECT 1 FROM list_share s2 WHERE s2.list_id=l.id) OR EXISTS (SELECT 1 FROM list_invite i WHERE i.list_id=l.id)) AS shared ".
     "FROM list l JOIN users u ON u.id=l.user_id WHERE l.id IN (".$accessible[0].") ".
@@ -24,6 +25,7 @@ while ($row = $qResult->fetch_assoc()) {
         'role' => LIST_ROLE_NAMES[$own ? LIST_ROLE_OWNER : (int)$row['share_role']],
         'owner' => $own ? null : $row['owner_name'],
         'shared' => (bool)$row['shared'],
+        'revision' => (int)$row['revision'],
     );
 }
 sendJson(json_encode($lists));

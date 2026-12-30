@@ -12,6 +12,7 @@
     // names are unique (case-insensitive); the unique key also catches a concurrent rename
     try {
         dbExec($db, "UPDATE `tags` SET `name`=? WHERE id=?", array($name, $id));
+        touchListsOfTag($db, $id);
     } catch (mysqli_sql_exception $e) {
         if ($e->getCode() != 1062) {
             throw $e;

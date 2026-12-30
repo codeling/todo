@@ -17,7 +17,7 @@
     $recurrenceAnchor = (int)postParam('recurrenceAnchor');
     $list_id  = (int)postParam('list_id');
     // (moving it needs the right to change entries in both lists)
-    requireTodoRole($db, $id, LIST_ROLE_EDITOR);
+    $old_list_id = requireTodoRole($db, $id, LIST_ROLE_EDITOR);
     // deleted entries cannot be changed, like they cannot be completed (deleted=0 in the UPDATE, as
     // the entry could be deleted between this check and the update)
     $deleted = dbExec($db, "SELECT 1 FROM todo WHERE id=? AND deleted=1", array($id))->get_result();
@@ -63,7 +63,8 @@
                 "list_id=? ".
             "WHERE id=? AND version=? AND deleted=0";
     $affectedRows = withTransaction($db, function () use ($db, $sql, $id, $todo, $due, $dueFixed, $start, $effort,
-        $notes, $version, $recurrenceMode, $recurrenceInterval, $recurrenceAnchor, $list_id, $tags) {
+        $notes, $version, $recurrenceMode, $recurrenceInterval, $recurrenceAnchor, $list_id, $tags, $old_list_id) {
+        touchLists($db, array($old_list_id, $list_id));
         $affectedRows = dbExec($db, $sql, array($todo,
             ($due == '') ? NULL : $due,
             $dueFixed,

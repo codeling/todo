@@ -27,7 +27,8 @@ it); the owner also deletes it. Members use the tags of the list's owner. "Share
 members and adds, changes and removes them (for viewers and editors it is "Members"); "Leave list" removes a list
 which someone shared with you. Shared lists appear after the own ones, with the name of their owner; an own list
 which is shared shows the icon of sharing. A viewer sees the entries, but has no line to enter one, no checkboxes,
-and the dialog of an entry only shows it.
+and the dialog of an entry only shows it. What other members change appears within a minute while the page is
+open (and at once when the page comes back to the front); a list which is no longer shared with you goes away.
 
 Tags can be typed in front of the text in the line to enter an entry: `home, errands: buy milk`. The tags are the
 text before the first colon, if a space follows it, so a URL (`https://...`) or a time (`10:30`) is no tag, and
@@ -131,6 +132,8 @@ rest of the file by hand, or restore the backup and start again. What the migrat
   `list_invite` (e-mail addresses without a user yet); nothing existing changes. The new include-only file
   `queries/sharing.php` is denied by `.htaccess` and `nginx.conf.sample`; add it to a copy of their rules. Lists can
   be shared with groups of the provider only after setting `$oidc_shareable_groups`.
+* `021`: the column `list.revision`, counted up by every change of the entries of a list; the page of a member
+  compares it with the entries it shows and loads them again when someone else changed them.
 
 `sql/install.sql` creates a new database with the layout of the latest version (and `db.version`);
 `sql/uninstall.sql` removes it. The scripts of the first versions are in `sql/legacy/`; they cannot be
