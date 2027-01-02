@@ -16,15 +16,20 @@
     $recurrenceInterval = (int)postParam('recurrenceInterval');
     $recurrenceAnchor = (int)postParam('recurrenceAnchor');
     $list_id  = (int)postParam('list_id');
-    // (moving it needs the right to change entries in both lists)
+    // (an editor of the entry: of its list, or one it is shared with; moving it needs the right to change entries in
+    // both lists)
     $old_list_id = requireTodoRole($db, $id, LIST_ROLE_EDITOR);
+    $moved = $list_id !== $old_list_id;
     // deleted entries cannot be changed, like they cannot be completed (deleted=0 in the UPDATE, as
     // the entry could be deleted between this check and the update)
     $deleted = dbExec($db, "SELECT 1 FROM todo WHERE id=? AND deleted=1", array($id))->get_result();
     if ($deleted->num_rows > 0) {
         rejectRequest(409, "ENTRY_DELETED_NO_EDIT");
     }
-    requireListRole($db, $list_id, LIST_ROLE_EDITOR);
+    if ($moved) {
+        requireTodoRole($db, $id, LIST_ROLE_EDITOR, true);
+        requireListRole($db, $list_id, LIST_ROLE_EDITOR);
+    }
     $inputError = todoInputError($todo, $start, $due, $tags);
     if ($inputError !== null) {
         rejectRequest(422, $inputError);
@@ -63,7 +68,7 @@
                 "list_id=? ".
             "WHERE id=? AND version=? AND deleted=0";
     $affectedRows = withTransaction($db, function () use ($db, $sql, $id, $todo, $due, $dueFixed, $start, $effort,
-        $notes, $version, $recurrenceMode, $recurrenceInterval, $recurrenceAnchor, $list_id, $tags, $old_list_id) {
+        $notes, $version, $recurrenceMode, $recurrenceInterval, $recurrenceAnchor, $list_id, $tags, $old_list_id, $moved) {
         touchLists($db, array($old_list_id, $list_id));
         $affectedRows = dbExec($db, $sql, array($todo,
             ($due == '') ? NULL : $due,
@@ -76,6 +81,10 @@
         // after a version conflict nothing was changed, the tags stay as well
         if ($affectedRows == 1) {
             updateTags($db, $id, $tags);
+            if ($moved) {
+                // the managers of the other list did not share it: its own shares stay behind
+                dropEntryShares($db, "todo_id=?", array($id));
+            }
         }
         return $affectedRows;
     });

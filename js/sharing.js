@@ -38,6 +38,33 @@ export function leaveList(listId) {
     return postAction('queries/list-leave.php', { list_id: listId });
 }
 
+// ---- a single entry (queries/todo-share.php and its neighbours): the same for one entry, as "viewer" or "editor"
+
+// who shares the entry: { me, role, manage (whether the user may share it), owner, members, invites, groups,
+// groupSharing } (see query-todo-shares.php)
+export function loadEntryShares(todoId) {
+    return $.ajax({ url: 'queries/query-todo-shares.php', data: { todo_id: todoId }, dataType: 'json' });
+}
+
+export function shareEntry(todoId, type, name, role) {
+    return postAction('queries/todo-share.php', { todo_id: todoId, type: type, name: name, role: role });
+}
+
+export function changeEntryShareRole(todoId, type, id, role) {
+    return postAction('queries/todo-share.php', { todo_id: todoId, type: type, id: id, role: role });
+}
+
+export function unshareEntry(todoId, type, key) {
+    var data = { todo_id: todoId, type: type };
+    data[type === 'invite' ? 'email' : 'id'] = key;
+    return postAction('queries/todo-unshare.php', data);
+}
+
+// the current user removes an entry shared with them from their entries shared with them
+export function leaveEntry(todoId) {
+    return postAction('queries/todo-leave.php', { todo_id: todoId });
+}
+
 // ---- the dialog (index.php, #share_dialog): who shares the list which is shown; its managers and its owner add
 // users (by e-mail address) and groups, change their roles and remove them; a member leaves the list
 

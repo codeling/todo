@@ -134,6 +134,8 @@ rest of the file by hand, or restore the backup and start again. What the migrat
   be shared with groups of the provider only after setting `$oidc_shareable_groups`.
 * `021`: the column `list.revision`, counted up by every change of the entries of a list; the page of a member
   compares it with the entries it shows and loads them again when someone else changed them.
+* `022`: single entries are shared: the new tables `todo_share` and `todo_invite`, like those of the lists; nothing
+  existing changes.
 
 `sql/install.sql` creates a new database with the layout of the latest version (and `db.version`);
 `sql/uninstall.sql` removes it. The scripts of the first versions are in `sql/legacy/`; they cannot be

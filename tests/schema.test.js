@@ -168,7 +168,7 @@ const migrationFile = (number) => path.join('sql', 'migrations', migrationFiles.
 const DB_OLD = 'todo_migration_old';
 const DB_FRESH = 'todo_migration_fresh';
 const TABLES = ['todo', 'list', 'tags', 'todo_tags', 'recurringCopied', 'settings', 'users', 'oidc_groups', 'oidc_group_members',
-    'list_share', 'list_invite'];
+    'list_share', 'list_invite', 'todo_share', 'todo_invite'];
 // the user who gets the existing data in the migration 018
 const OWNER = '--legacy-owner=owner@example.org';
 
@@ -466,6 +466,47 @@ test.describe('migrations', () => {
         assert.deepEqual(sqlRows(`SELECT id, name, position, revision FROM ${DB_OLD}.list`), [['3', 'Work', '1', '0']]);
         assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), LATEST);
         assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
+    });
+
+    test('022: the tables of the shares of single entries are created, the entries stay as they are', () => {
+        createDb(DB_OLD, sqlFile('tests', 'fixtures', 'install-v21.sql') + `
+            INSERT INTO users (id, email, created_at) VALUES (1, 'a@example.org', UTC_TIMESTAMP());
+            INSERT INTO list (id, name, user_id, position) VALUES (3, 'Work', 1, 1);
+            INSERT INTO todo (id, creationDate, description, list_id) VALUES (5, UTC_TIMESTAMP(), 'a', 3);`);
+        const res = migrate(DB_OLD, '--yes');
+        assert.equal(res.status, 0, res.err);
+        assert.match(res.out, /applying 022-entry-sharing\.sql \.\.\. ok/);
+        assert.deepEqual(sqlRows(`SELECT id, description, list_id FROM ${DB_OLD}.todo`), [['5', 'a', '3']]);
+        assert.equal(sql(`SELECT value FROM ${DB_OLD}.settings WHERE \`key\`='db.version'`).trim(), LATEST);
+        assert.equal(schemaOf(DB_OLD), schemaOf(DB_FRESH));
+    });
+
+    test('a share of an entry is deleted with the entry, its user or its group, and is for a viewer or an editor', () => {
+        sql(`USE ${DB_FRESH}; INSERT INTO users (id, email, created_at) VALUES (1, 'a@example.org', UTC_TIMESTAMP()), ` +
+            "(2, 'b@example.org', UTC_TIMESTAMP()); INSERT INTO oidc_groups (id, name) VALUES (1, 'team'); " +
+            "INSERT INTO list (id, name, user_id) VALUES (1, 'a', 1); " +
+            "INSERT INTO todo (id, creationDate, description, list_id) VALUES (1, UTC_TIMESTAMP(), 'x', 1), (2, UTC_TIMESTAMP(), 'y', 1); " +
+            "INSERT INTO todo_share (todo_id, user_id, group_id, role, created_by, created_at) VALUES " +
+            "(1, 2, NULL, 1, 1, UTC_TIMESTAMP()), (1, NULL, 1, 2, 1, UTC_TIMESTAMP()), (2, 2, NULL, 2, 1, UTC_TIMESTAMP()); " +
+            "INSERT INTO todo_invite (todo_id, email, role, created_by, created_at) VALUES (1, 'c@example.org', 2, 1, UTC_TIMESTAMP())");
+        const count = (table) => sql(`SELECT COUNT(*) FROM ${DB_FRESH}.${table}`).trim();
+        for (const role of [0, 3]) {
+            assert.match(sqlError(`INSERT INTO ${DB_FRESH}.todo_share (todo_id, user_id, role, created_at) VALUES (2, 1, ${role}, UTC_TIMESTAMP())`),
+                /check constraint|constraint .*failed/i, String(role));
+            assert.match(sqlError(`INSERT INTO ${DB_FRESH}.todo_invite (todo_id, email, role, created_at) VALUES (2, 'd@example.org', ${role}, UTC_TIMESTAMP())`),
+                /check constraint|constraint .*failed/i, String(role));
+        }
+        assert.match(sqlError(`INSERT INTO ${DB_FRESH}.todo_share (todo_id, user_id, role, created_at) VALUES (1, 2, 1, UTC_TIMESTAMP())`), /Duplicate entry/);
+        assert.match(sqlError(`INSERT INTO ${DB_FRESH}.todo_invite (todo_id, email, role, created_at) VALUES (1, 'C@example.org', 1, UTC_TIMESTAMP())`),
+            /Duplicate entry/, 'e-mail addresses are compared ignoring case');
+        sql(`DELETE FROM ${DB_FRESH}.oidc_groups WHERE id=1`);
+        assert.equal(count('todo_share'), '2');
+        sql(`DELETE FROM ${DB_FRESH}.todo WHERE id=1`);
+        assert.equal(count('todo_invite'), '0');
+        assert.equal(count('todo_share'), '1');
+        sql(`DELETE FROM ${DB_FRESH}.users WHERE id=2`);
+        assert.equal(count('todo_share'), '0');
+        sql(`USE ${DB_FRESH}; DELETE FROM todo; DELETE FROM list; DELETE FROM oidc_groups; DELETE FROM users`);
     });
 
     test('the runner shows the pending migrations, and does nothing if the database is up to date', () => {

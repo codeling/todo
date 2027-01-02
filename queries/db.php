@@ -235,14 +235,68 @@ function touchListsOfTag($db, $tagId) {
         "(SELECT t.list_id FROM todo t JOIN todo_tags r ON r.todo_id=t.id WHERE r.tag_id=?)", array((int)$tagId));
 }
 
-// the same for the list of an entry; returns the ID of that list
-function requireTodoRole($db, $todoId, $minRole) {
-    $row = dbExec($db, "SELECT list_id FROM todo WHERE id=?", array((int)$todoId))->get_result()->fetch_row();
+// SQL: the highest role of the shares of the single entry $todoExpr (a column or "?") for the user "?" (directly, and as
+// a member of a group; NULL if there is none): LIST_ROLE_VIEWER or LIST_ROLE_EDITOR. Parameters: the user's ID, twice.
+function todoShareRoleSql($todoExpr) {
+    return "(SELECT MAX(ts.role) FROM todo_share ts WHERE ts.todo_id=".$todoExpr." AND ".
+        "(ts.user_id=? OR ts.group_id IN (SELECT tm.group_id FROM oidc_group_members tm WHERE tm.user_id=?)))";
+}
+
+// What the current user may do with an entry: null if it does not exist, else its list ("list_id"), their role in
+// that list ("list_role", LIST_ROLE_NONE if it is not shared with them) and their role for the entry ("role": the
+// higher one of the list's and of a share of the entry itself).
+function todoAccess($db, $todoId) {
+    $userId = (int)todoUserId();
+    $row = dbExec($db, "SELECT t.list_id, l.user_id, ".listShareRoleSql("t.list_id").", ".todoShareRoleSql("t.id")." ".
+        "FROM todo t JOIN list l ON l.id=t.list_id WHERE t.id=?",
+        array($userId, $userId, $userId, $userId, (int)$todoId))->get_result()->fetch_row();
     if ($row === null) {
+        return null;
+    }
+    $listRole = (int)$row[1] === $userId ? LIST_ROLE_OWNER : (int)$row[2];
+    return array('list_id' => (int)$row[0], 'list_role' => $listRole, 'role' => max($listRole, (int)$row[3]));
+}
+
+// The same for an entry: its role (see todoAccess()), or with $listRole the role in its list only, for what only the
+// members of its list may do (move, trash and share it): someone it is shared with alone gets 403 "your role does not
+// allow this". Returns the ID of the entry's list.
+function requireTodoRole($db, $todoId, $minRole, $listRole = false) {
+    $access = todoAccess($db, $todoId);
+    if ($access === null || $access['role'] === LIST_ROLE_NONE) {
         rejectRequest(403, "ACCESS_DENIED");
     }
-    requireListRole($db, (int)$row[0], $minRole);
-    return (int)$row[0];
+    if (($listRole ? $access['list_role'] : $access['role']) < (int)$minRole) {
+        // (someone who is no member of its list has a role for the entry only)
+        rejectRequest(403, $access['list_role'] === LIST_ROLE_NONE ? "ENTRY_ROLE_TOO_LOW" : "LIST_ROLE_TOO_LOW");
+    }
+    return $access['list_id'];
+}
+
+// The shares and invitations of the entries which $where (SQL about todo_id, with $params) selects are removed (when
+// they move to another list).
+function dropEntryShares($db, $where, $params) {
+    dbExec($db, "DELETE FROM todo_share WHERE ".$where, $params);
+    dbExec($db, "DELETE FROM todo_invite WHERE ".$where, $params);
+}
+
+// The entries shared one by one with the user (directly or with one of their groups; none of their lists, own or
+// shared, which they see anyway), with their role for them: the SQL of "SELECT todo_id, role" and its parameters.
+function sharedEntriesSql($db, $userId) {
+    $lists = accessibleListIdsSql($db, $userId);
+    return array("SELECT ts.todo_id, MAX(ts.role) AS role FROM todo_share ts JOIN todo st ON st.id=ts.todo_id ".
+        "WHERE (ts.user_id=? OR ts.group_id IN (SELECT tm.group_id FROM oidc_group_members tm WHERE tm.user_id=?)) ".
+        "AND st.list_id NOT IN (".$lists[0].") GROUP BY ts.todo_id",
+        array_merge(array((int)$userId, (int)$userId), $lists[1]));
+}
+
+// What changes the entries shared one by one with the user: their number and the revisions of their lists (each
+// change of them, and of their shares, counts up the revision of the list, see touchLists()), as a string which the
+// page compares (query-lists.php, query-todos.php?view=shared).
+function sharedEntriesRevision($db, $userId) {
+    $shared = sharedEntriesSql($db, $userId);
+    $row = dbExec($db, "SELECT COUNT(*), COALESCE(SUM(l.revision), 0) FROM (".$shared[0].") se ".
+        "JOIN todo t ON t.id=se.todo_id JOIN list l ON l.id=t.list_id WHERE t.deleted=0", $shared[1])->get_result()->fetch_row();
+    return (int)$row[0].'-'.(int)$row[1];
 }
 
 // stop with an error message unless the given tag belongs to the current user (the tags of an entry are those of
