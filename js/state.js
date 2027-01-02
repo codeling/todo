@@ -7,6 +7,10 @@ export const state = {
     // holds all lists of current user
     lists: undefined,
 
+    // what changes the entries which others shared with the user one by one ("<number>-<revision>", the header
+    // X-Todo-Shared-Entries of query-lists.php): the tab "Shared with me" is there if the number is not 0
+    sharedEntries: '0-0',
+
     // the tags of the current list with their counts (for the dialogs; the chips above the table are made from the entries)
     tagList: undefined,
 

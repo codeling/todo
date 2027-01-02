@@ -131,6 +131,7 @@ $userName = $user['name'] !== '' ? $user['name'] : (string)$user['email'];
       <div class="dialog_actions">
         <?php echo(dialogButtonHtml("modify_dotoday", "", TodoLang::_("DOTODAY"), "today")); ?>
         <?php echo(dialogButtonHtml("modify_reactivate", "", TodoLang::_("REACTIVATE"), "repeat")); ?>
+        <?php echo(dialogButtonHtml("modify_share", "", TodoLang::_("SHARE_ENTRY"), "share")); ?>
       </div>
       </div>
       <div class="dialog_footer">

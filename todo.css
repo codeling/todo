@@ -238,7 +238,8 @@ input[type="text"], input[type="email"], input[type="date"], input[type="number"
     gap: 4px 8px;
     margin-top: 2px;
 }
-.todoStart {
+.todoStart,
+.todoOwner {
     color: var(--muted);
     font-size: .9em;
 }
@@ -794,7 +795,7 @@ svg.icon {
 .deleteButton svg.icon {
     color: var(--danger);
 }
-.note, .recurring {
+.note, .recurring, .todoShared {
     display: inline-block;
     line-height: 0;
 }

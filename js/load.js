@@ -5,7 +5,7 @@ import { log } from './log.js';
 import { postAction, reportLoadFailure } from './api.js';
 import { renderLists, refreshView, showList } from './render.js';
 import { fillIn } from './html.js';
-import { ownLists } from './roles.js';
+import { ownLists, isSharedView, SHARED_VIEW } from './roles.js';
 
 function toggleWorking(show) {
     $('#working').css('display', show? 'block':'none');
@@ -29,7 +29,8 @@ export function loadLists() {
         url: 'queries/query-lists.php',
         type: 'GET',
         dataType: 'text'
-    }).done( function(responseText) {
+    }).done( function(responseText, status, jqXHR) {
+        state.sharedEntries = jqXHR.getResponseHeader('X-Todo-Shared-Entries') || '0-0';
         try {
             state.lists = JSON.parse(responseText);
         } catch (e) {
@@ -42,8 +43,17 @@ export function loadLists() {
 
 
 // the list and its revision (query-todos.php sends it) of the entries which are shown: a newer revision of the list
-// (in query-lists.php) means that someone changed them
+// (in query-lists.php) means that someone changed them (as text: the view "Shared with me" has one like
+// state.sharedEntries)
 var shownRevision = { list: null, revision: null };
+
+// what query-todos.php and query-tags.php are asked for: the list, or the view "Shared with me"
+function viewParams(params) {
+    if (!isSharedView()) {
+        return $.extend({ list_id: state.reloadData.list_id }, params);
+    }
+    return $.extend({ view: SHARED_VIEW }, params);
+}
 
 function loadTodos() {
     var listId = state.reloadData.list_id;
@@ -51,10 +61,9 @@ function loadTodos() {
         url: 'queries/query-todos.php',
         type: 'GET',
         dataType: 'text',
-        data: state.reloadData
+        data: viewParams({ age: state.reloadData.age, incomplete: state.reloadData.incomplete })
     }).done(function(responseText, status, jqXHR) {
-        var revision = jqXHR.getResponseHeader('X-Todo-List-Revision');
-        shownRevision = { list: listId, revision: revision === null ? null : parseInt(revision) };
+        shownRevision = { list: listId, revision: jqXHR.getResponseHeader('X-Todo-List-Revision') };
         try {
             state.itemList = JSON.parse(responseText);
         } catch (e) {
@@ -97,9 +106,10 @@ const POLL_SECONDS = 60;
 const POLL_MIN_SECONDS = 10;
 var lastPoll = 0;
 
-// the lists as they are compared: everything but the revisions
-function listsKey(lists) {
-    return JSON.stringify((lists || []).map(function(list) { return [list.id, list.name, list.role, list.owner, list.shared]; }));
+// the lists as they are compared: everything but the revisions (and whether there is a tab "Shared with me")
+function listsKey(lists, sharedEntries) {
+    return JSON.stringify((lists || []).map(function(list) { return [list.id, list.name, list.role, list.owner, list.shared]; })) +
+        (sharedEntries.split('-')[0] === '0' ? '' : ' shared');
 }
 
 // Asks the server; force: also right after the last time (for the tests: window.todoApp.poll). Returns the request.
@@ -109,12 +119,15 @@ export function poll(force) {
         return $.Deferred().resolve().promise();
     }
     lastPoll = now;
-    return $.ajax({ url: 'queries/query-lists.php', type: 'GET', dataType: 'json' }).done(function(lists) {
+    return $.ajax({ url: 'queries/query-lists.php', type: 'GET', dataType: 'json' }).done(function(lists, status, jqXHR) {
         var shown = state.reloadData.list_id;
         var before = (state.lists || []).find(function(list) { return list.id == shown; });
-        var changedLists = listsKey(lists) !== listsKey(state.lists);
+        var sharedEntries = jqXHR.getResponseHeader('X-Todo-Shared-Entries') || '0-0';
+        var changedLists = listsKey(lists, sharedEntries) !== listsKey(state.lists, state.sharedEntries);
         state.lists = lists;
-        var current = lists.find(function(list) { return list.id == shown; });
+        state.sharedEntries = sharedEntries;
+        // (the view "Shared with me" stays while it is shown, also when nothing is shared any more)
+        var current = isSharedView() ? { revision: sharedEntries } : lists.find(function(list) { return list.id == shown; });
         if (current === undefined) {
             // the list was deleted, or is no longer shared with the user
             if (before !== undefined) {
@@ -128,7 +141,7 @@ export function poll(force) {
             renderLists();
         }
         var busy = document.querySelector('dialog[open]') !== null || $.active > 1;
-        if (!busy && shownRevision.list == shown && shownRevision.revision !== null && current.revision !== shownRevision.revision) {
+        if (!busy && shownRevision.list == shown && shownRevision.revision !== null && String(current.revision) !== shownRevision.revision) {
             log($T('LIST_CHANGED_ELSEWHERE'));
             loadTodos();
             reloadTagList();
@@ -149,11 +162,9 @@ export function startPolling() {
 
 
 export function reloadTagList() {
-    var stuff = new Object();
-    stuff.list_id = state.reloadData.list_id;
     $.ajax({
         url: 'queries/query-tags.php',
-        data: stuff,
+        data: viewParams({}),
         dataType: 'json',
         success: function (tags) {
             state.tagList = tags;

@@ -10,6 +10,7 @@ import { postAction, reportFailure } from './api.js';
 import { refreshView, updateEnterDueLabel, setEnterFixed, enterFixedPressed } from './render.js';
 import { reloadTagList, refresh } from './load.js';
 import { closeDialog, modifyDueFixed } from './dialogs.js';
+import { mayInListOfEntry } from './roles.js';
 
 function setTrashedLocally(idx, trashed) {
     state.itemList[idx].deleted = trashed ? 1 : 0;
@@ -340,8 +341,11 @@ function sendItem(stuff, onsucc) {
         onsucc();
         // only set locally now, else it could be confusing
         stuff.version = answer.version;
-        if (stuff.list_id != state.reloadData.list_id) {
-            deleteLocally(findItem(stuff.id));
+        // (moved to another list: no longer in this one; it was moved if its list changed, which in the view
+        // "Shared with me" it cannot)
+        var shown = findItem(stuff.id);
+        if (shown != -1 && stuff.list_id != state.itemList[shown].list_id) {
+            deleteLocally(shown);
         } else {
             modifyLocally(stuff);
         }
@@ -379,7 +383,8 @@ export function storeItem() {
         $('#modify_recurrenceAnchor').val(),
         state.itemList[idx].completionDate,
         state.itemList[idx].creationDate,
-        $('#modify_list').val(),
+        // (an entry is moved only by the editors of its list: for others, the dialog has no list)
+        mayInListOfEntry('editor', state.itemList[idx]) ? $('#modify_list').val() : state.itemList[idx].list_id,
         modifyDueFixed()
     );
     storeItemRemote(stuff, function() {

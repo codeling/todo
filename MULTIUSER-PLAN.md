@@ -143,6 +143,15 @@ Most are vendor or review pages, not usage statistics: they show what is common,
        the header `X-Todo-Shared-Entries` when the entries shared with the user changed (their number and the sum
        of the revisions of their lists, `sharedEntriesRevision()`), `query-todos.php?view=shared` returns the same
        as its revision.
+  2. The UI: "Share" in the dialog of an entry for the managers and the owner of its list (the dialog of sharing
+     of the lists, `js/sharing.js`, for a list or an entry; over the dialog of the entry, which stays open), the
+     icon of sharing on shared entries, and the tab "Shared with me" after the lists while something is shared
+     with the user this way (`js/roles.js`: `SHARED_VIEW`, `entryRole()`; the tab stays while it is shown, also
+     when it becomes empty). There the entries show their owner; nothing is entered, and the menu has nothing of
+     a list. What an entry allows is its own role: an editor has the checkbox and saves the dialog, but has no
+     list to move it to, no trash and no sharing; "Shared with" shows who else has it (read only) and "Remove me"
+     leaves it. A viewer of a list who may edit one of its entries does so in the list. The poll compares
+     `X-Todo-Shared-Entries` too: the tab comes and goes, and the view loads again when it changed.
 * Changes against the plan below, found while implementing:
   - No separate login cookie: the session cookie itself is `SameSite=Lax` (a `Strict` one is not sent with the
     redirect back from the provider, nor with the redirect after it). Every modifying request still needs the
